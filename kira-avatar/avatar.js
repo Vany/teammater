@@ -8,6 +8,8 @@
 
 import { createMouth, bounce } from "./mouth.js";
 import { createMood } from "./mood.js";
+import { audioBlob } from "../modules/glados-link/wire.js";
+import { meter } from "../modules/glados-link/level-meter.js";
 
 const params = new URLSearchParams(location.search);
 const threshold = Number(params.get("threshold")) || 0.02;
@@ -64,6 +66,52 @@ function onEmotion(emotion) {
 
 render();
 
+// ── her voice, played here so it comes out of this OBS source's own audio channel ──
+// {type:"kira_audio", id, audio, mime} → {type:"kira_audio_state", id, state: started|ended|failed}.
+// {type:"kira_audio_stop", id}: teammater's page gave up waiting and plays that clip itself.
+// Only inside OBS: the same page open in a browser would speak a second time.
+let sourceActive = true;
+const clips = new Map(); // id → stop()
+window.addEventListener("obsSourceActiveChanged", (e) => (sourceActive = e.detail.active));
+
+async function playClip(msg, say) {
+  const state = (s, error) => say({ type: "kira_audio_state", id: msg.id, state: s, error });
+  // An inactive source has no sound in OBS: refuse, and teammater's page plays the clip itself.
+  if (!sourceActive) return state("failed", "the Kira source is not on the scene");
+  let url;
+  let stopMeter;
+  let over = false;
+  const finish = (s, error) => {
+    if (over) return;
+    over = true;
+    clips.delete(msg.id);
+    stopMeter?.();
+    if (url) URL.revokeObjectURL(url);
+    state(s, error);
+  };
+  try {
+    url = URL.createObjectURL(audioBlob(msg.audio, msg.mime));
+    const el = new Audio(url);
+    clips.set(msg.id, () => {
+      el.pause();
+      finish("stopped");
+    });
+    el.onended = () => finish("ended");
+    el.onerror = () => finish("failed", el.error?.message || "media error");
+    const ctx = new AudioContext();
+    if (ctx.state === "running") stopMeter = meter(ctx, el, onLevel);
+    const stop = stopMeter;
+    stopMeter = () => {
+      stop?.();
+      ctx.close();
+    };
+    await el.play();
+    if (!over) state("started");
+  } catch (e) {
+    finish("failed", e?.message ?? String(e));
+  }
+}
+
 // ── /obs bus (pattern from obs.js: loopback gets the token from /api/info) ──
 const [proto, port] = location.protocol === "https:" ? ["wss:", 8443] : ["ws:", 8442];
 const WS_BASE = `${proto}//${location.hostname}:${port}/obs`;
@@ -96,6 +144,8 @@ async function connect() {
       return;
     }
     if (msg.type === "kira_level" && typeof msg.level === "number") onLevel(msg.level);
+    if (msg.type === "kira_audio" && window.obsstudio) playClip(msg, (m) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m)));
+    if (msg.type === "kira_audio_stop") clips.get(msg.id)?.();
     if (msg.type === "kira_emotion" && typeof msg.emotion === "string") onEmotion(msg.emotion);
   };
   ws.onclose = () => {

@@ -349,6 +349,64 @@ export class GladosLinkModule extends BaseModule {
   }
 
   /**
+   * Hand the clip to the avatar overlay (kira-avatar/ inside OBS), so she speaks from the "Kira"
+   * source's own audio channel. Resolves true once it plays there, false when no overlay took it
+   * (the caller then plays it in this page). Queued like _play: lines never talk over each other.
+   */
+  async _playInOverlay(audio, mime, cid, emotion = null) {
+    const bus = this.moduleManager?.get("obs");
+    if (bus?.ws?.readyState !== WebSocket.OPEN) return false;
+    const prev = this._audioTail ?? Promise.resolve();
+    let finished;
+    this._audioTail = new Promise((r) => (finished = r));
+    await prev;
+    // The bus may have dropped while this line waited for its turn.
+    const ws = bus.ws;
+    if (ws?.readyState !== WebSocket.OPEN) {
+      finished();
+      return false;
+    }
+    const id = crypto.randomUUID();
+    return new Promise((resolve) => {
+      let started = false;
+      let timer;
+      const done = () => {
+        clearTimeout(timer);
+        ws.removeEventListener("message", onState);
+        ws.removeEventListener("close", done);
+        // The caller now plays it here: an overlay that answers late must not speak it a second time.
+        if (!started) bus._sendCmd("kira_audio_stop", { id });
+        finished();
+        resolve(started);
+      };
+      const onState = ({ data }) => {
+        let m;
+        try {
+          m = JSON.parse(data);
+        } catch {
+          return;
+        }
+        if (m.type !== "kira_audio_state" || m.id !== id) return;
+        if (m.state === "started") {
+          started = true;
+          clearTimeout(timer);
+          // The overlay may be reloaded mid-clip and never say "ended": don't block the queue for good.
+          timer = setTimeout(done, 120000);
+          this._announceEmotion(emotion);
+          resolve(true);
+          return;
+        }
+        if (m.state === "failed" && started) this._playFailed({ name: "PlaybackError", message: m.error }, cid);
+        done();
+      };
+      ws.addEventListener("message", onState);
+      ws.addEventListener("close", done);
+      timer = setTimeout(done, 3000);
+      bus._sendCmd("kira_audio", { id, audio, mime });
+    });
+  }
+
+  /**
    * Measure a clip for the PNG-tuber overlay (kira-avatar/): levels go out on the /obs bus as
    * {type:"kira_level", level}. Returns stop(), or null when the clip plays unmeasured.
    * Only a RUNNING AudioContext may carry the clip. Before the page's first user gesture the
@@ -386,7 +444,12 @@ export class GladosLinkModule extends BaseModule {
         // (vany 2026-10-11), whose /api/tts endpoint was never built.
         if (a.audio !== undefined) {
           try {
-            await this._play(audioBlob(a.audio, a.mime), cid, emotionOf(a.text));
+            const blob = audioBlob(a.audio, a.mime);
+            if (await this._playInOverlay(a.audio, a.mime, cid, emotionOf(a.text))) {
+              this.log(`🗣️ GLaDOS (avatar)${typeof a.text === "string" ? `: ${a.text}` : ""}`);
+              return "playing in avatar";
+            }
+            await this._play(blob, cid, emotionOf(a.text));
           } catch (e) {
             throw this._playFailed(e, cid);
           }
