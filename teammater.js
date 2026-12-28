@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MusicBridge
 // @namespace    http://tampermonkey.net/
-// @version      2026-10-17.2
+// @version      2026-12-28.1
 // @description  Bridges Yandex Music and YouTube into a unified stream music queue
 // @updateURL    http://localhost:8442/teammater.js
 // @downloadURL  http://localhost:8442/teammater.js
@@ -527,24 +527,28 @@
       }
     });
 
+    /** The track as Yandex tells the browser itself (Media Session, what the OS media keys show), not as
+     *  its page draws it: the playerbar's class names moved again by 2026-12-28, the title came back
+     *  empty, and every music_start was silently dropped. */
     function readCurrentTrack() {
-      const trackEl  = document.querySelector('div[class*="VibePlayerbarMeta_trackNameText"]:not([aria-hidden="true"])');
-      const rawText  = trackEl?.textContent?.trim() ?? "";
-      const sep      = "  —  ";
-      const sepIdx   = rawText.indexOf(sep);
-      const vibeArtist = document.querySelector('[class*="SeparatedArtists_root_variant_breakWord"]')
-                           ?.getAttribute('title')?.trim() ?? null;
-      let title, artist;
-      if (sepIdx > -1) {
-        title  = rawText.slice(sepIdx + sep.length).trim();
-        artist = vibeArtist ?? rawText.slice(0, sepIdx).trim();
-      } else {
-        title  = rawText;
-        artist = vibeArtist ?? "";
-      }
-      const coverImg = document.querySelector('img[class*="AlbumCover_cover__"]');
-      const cover    = coverImg?.src?.replace(/\/\d+x\d+$/, "/200x200") ?? null;
-      return { title, artist, version: "", cover, coverFallback: null, source: "yandex", url: location.href };
+      const meta  = unsafeWindow.navigator.mediaSession?.metadata;
+      const cover = meta?.artwork?.[0]?.src?.replace(/\/\d+x\d+$/, "/200x200") ?? null;
+      return { title: meta?.title ?? "", artist: meta?.artist ?? "", version: "", cover, coverFallback: null, source: "yandex", url: location.href };
+    }
+
+    /** Announce a track when Yandex names it. The audio's `play` alone is not enough: it can fire
+     *  before the new name is set, or not at all when one track runs into the next. */
+    function hookMetadata() {
+      const proto = unsafeWindow.MediaSession?.prototype;
+      const desc  = proto && Object.getOwnPropertyDescriptor(proto, "metadata");
+      if (!desc?.set) { warn("no MediaSession.metadata setter — track changes will be missed"); return; }
+      Object.defineProperty(proto, "metadata", {
+        ...desc,
+        set(value) {
+          desc.set.call(this, value);
+          if (value) sendCurrentTrackToMaster();
+        },
+      });
     }
 
     function sendCurrentTrackToMaster() {
@@ -556,7 +560,7 @@
         return;
       }
       const info = readCurrentTrack();
-      if (!info.title) return;
+      if (!info.title) { warn("music_start dropped — Yandex gave no track name"); return; }
       log(`music_start: "${info.title}" by "${info.artist}" cover=${info.cover}`);
       sendToMaster("music_start", info);
     }
@@ -571,6 +575,7 @@
     // pause/resume while no teammater page is open, which the CSP makes
     // impossible from this page anyway.
 
+    hookMetadata();
     autoPlay();
     log("role: Yandex CLIENT");
   }
