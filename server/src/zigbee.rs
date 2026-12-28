@@ -20,7 +20,8 @@ use tokio::sync::broadcast;
 use tokio_tungstenite::{connect_async, tungstenite::Message as WsMsg};
 use tracing::{error, info, warn};
 
-const Z2M_ADDR: &str = "ws://c.local:8081/api";
+// c's port, forwarded to this Mac's loopback: on c it listens on 127.0.0.1 only.
+const Z2M_ADDR: &str = "ws://127.0.0.1:8081/api";
 /// Friendly name of the sensor to watch. Hardcoded per design.
 const Z2M_DEVICE: &str = "T1";
 const Z2M_RECONNECT_DELAY: Duration = Duration::from_secs(5);
