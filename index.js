@@ -383,10 +383,8 @@ async function connectModules(token, username) {
     streamModule.setPresets(DEFAULT_PRESETS);
   }
 
-  // Initialize rewards
-  await initializeRewards().catch((err) => {
-    log(`⚠️ Rewards initialization failed: ${err.message}`);
-  });
+  // Initialize rewards, now or as soon as EventSub is connected
+  await eventSubModule?.setRewardsLoader(initializeRewards);
 
   log("✅ All modules connected");
 }
@@ -599,7 +597,8 @@ async function getCustomRewards() {
     return data.data;
   } catch (error) {
     log(`❌ Error getting rewards: ${error.message}`);
-    return [];
+    // Not []: "none exist" makes the caller create every reward again.
+    throw error;
   }
 }
 

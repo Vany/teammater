@@ -5,12 +5,12 @@
  * outside the page (a page can't ask YouTube itself: CORS). The reader finds
  * the broadcast on its own and serves its chat as server-sent events.
  *
- * Read only. A connected module means the reader answers, not that a YouTube
- * broadcast is on. Lines go to the handler index.js registers; they never
+ * Read only. A green dot means the reader answers and YouTube answers it, not
+ * that a YouTube broadcast is on. Lines go to the handler index.js registers; they never
  * enter the Twitch module, whose users carry Twitch rights.
  */
 
-import { BaseModule } from "../base-module.js";
+import { BaseModule, WAITING } from "../base-module.js";
 import { mountStreamHealth } from "../../core/stream-health.js";
 
 export class YouTubeChatModule extends BaseModule {
@@ -60,6 +60,7 @@ export class YouTubeChatModule extends BaseModule {
     this._close();
     this.shouldReconnect = true;
     const url = this.getConfigValue("url", "http://127.0.0.1:8097/chat");
+    this.setFault("youtube", WAITING);
     const source = new EventSource(url);
     this.source = source;
 
@@ -68,6 +69,7 @@ export class YouTubeChatModule extends BaseModule {
     await new Promise((resolve, reject) => {
       source.onopen = () => {
         this.updateStatus(true);
+        this._askReader(url);
         this.log(`✅ YouTube chat reader connected at ${url}`);
         resolve();
       };
@@ -98,8 +100,31 @@ export class YouTubeChatModule extends BaseModule {
   _close() {
     if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     this.reconnectTimer = null;
+    clearTimeout(this.readerTimer);
     this.source?.close();
     this.source = null;
+  }
+
+  /**
+   * Does YouTube answer the reader? Asked every 30 s: the reader's stream
+   * carries chat lines only, it has no event for its own trouble.
+   */
+  async _askReader(url) {
+    clearTimeout(this.readerTimer);
+    const source = this.source;
+    if (!source) return;
+    try {
+      const response = await fetch(url.replace(/\/chat$/, "/status"), { signal: AbortSignal.timeout(5000) });
+      const { error, lastOkAt } = await response.json();
+      if (this.source !== source) return;
+      // It asks YouTube at least every 20 s; no good answer for 2 minutes is a fault without an error too.
+      const old = !lastOkAt || Date.now() - Date.parse(lastOkAt) > 120_000;
+      this.setFault("youtube", error ? `the chat reader can't read YouTube: ${error}` : old ? "the chat reader hears nothing from YouTube" : null);
+    } catch (err) {
+      if (this.source !== source) return;
+      this.setFault("youtube", `the chat reader does not say how it is: ${err.message}`);
+    }
+    this.readerTimer = setTimeout(() => this._askReader(url), 30_000);
   }
 
   _handleLine(data) {

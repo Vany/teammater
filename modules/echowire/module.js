@@ -12,7 +12,7 @@
  * Reference: wsformat.md
  */
 
-import { BaseModule } from "../base-module.js";
+import { BaseModule, WAITING } from "../base-module.js";
 import { VOICE_ACTIONS } from "../../config.js";
 
 export class EchowireModule extends BaseModule {
@@ -77,6 +77,8 @@ export class EchowireModule extends BaseModule {
     this.shouldReconnect = true;
 
     this.log(`🎤 Connecting to Echowire at ${url}...`);
+    // The socket opens to our own server; only the phone's hello proves the phone.
+    this.setFault("phone", WAITING);
 
     try {
       this.ws = new WebSocket(url);
@@ -84,7 +86,7 @@ export class EchowireModule extends BaseModule {
       // Setup event handlers
       this.ws.onopen = () => {
         this.updateStatus(true);
-        this.log(`✅ Connected to Echowire at ${url}`);
+        this.log(`✅ Connected to Echowire at ${url}, waiting for the phone's hello`);
       };
 
       this.ws.onmessage = (event) => {
@@ -165,6 +167,13 @@ export class EchowireModule extends BaseModule {
   _handleHello(message) {
     this.log(
       `🤝 Handshake: ${message.device_name} (protocol v${message.protocol_version})`,
+    );
+    // From v3 on results are named partial/final and this module reads none of
+    // them: a live link that hears nothing.
+    const version = Number(message.protocol_version);
+    this.setFault(
+      "phone",
+      version >= 3 ? `the phone speaks protocol v${version}, this module reads v1` : null,
     );
   }
 

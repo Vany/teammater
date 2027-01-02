@@ -2,6 +2,18 @@
 // HTTP UTILITIES
 // ============================
 
+const apiListeners = new Set();
+
+/**
+ * Be told how every Twitch API call went, whoever made it.
+ * @param {Function} fn - called with null (the API answered) or the reason it did not
+ */
+export function onTwitchApi(fn) {
+  apiListeners.add(fn);
+}
+
+const tellApi = (reason) => apiListeners.forEach((fn) => fn(reason));
+
 /**
  * Generic HTTP request wrapper for Twitch API calls
  * Automatically injects OAuth token and Client-ID from storage
@@ -32,7 +44,21 @@ export async function request(url, options = {}) {
     },
   };
 
-  const response = await fetch(url, mergedOptions);
+  let response;
+  try {
+    response = await fetch(url, mergedOptions);
+  } catch (error) {
+    tellApi(`Twitch API unreachable: ${error.message}`);
+    throw error;
+  }
+  // Any other refusal (a bad title, a missing scope) is about that one call.
+  tellApi(
+    response.status === 401
+      ? "Twitch no longer accepts the token (401)"
+      : response.status >= 500
+        ? `Twitch API fails (${response.status})`
+        : null,
+  );
 
   if (!response.ok) {
     const errorText = await response.text();

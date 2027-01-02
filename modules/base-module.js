@@ -15,10 +15,14 @@
  * - getContextContribution() - Return object to merge into action context
  */
 
+/** setFault's reason while the first word has not come yet: not green, and nothing to log. */
+export const WAITING = "waiting";
+
 export class BaseModule {
   constructor() {
     this.moduleId = null;
     this.connected = false;
+    this._faults = new Map(); // what keeps the dot from green: key -> reason, see setFault
     this.enabled = true; // Default enabled state
     this.log = console.log;
     this.moduleManager = null; // Reference to ModuleManager
@@ -213,7 +217,7 @@ export class BaseModule {
     this.connected = connected;
 
     if (this.ui.statusIndicator) {
-      if (connected) {
+      if (connected && this._faults.size === 0) {
         this.ui.statusIndicator.classList.add("connected");
         this.ui.statusIndicator.classList.remove("disconnected");
       } else {
@@ -221,6 +225,27 @@ export class BaseModule {
         this.ui.statusIndicator.classList.add("disconnected");
       }
     }
+  }
+
+  /**
+   * Say that something the module needs does not work (or works again). The dot
+   * is green only when the module is connected AND has no fault: an open link
+   * to a bridge says nothing about what stands behind the bridge.
+   *
+   * isConnected() does not change: actions and the other modules decide by it.
+   * The reason goes to the log once per change, never to the panel.
+   * @param {string} key - which part, e.g. "models"
+   * @param {string|null} reason - null: that part works
+   */
+  setFault(key, reason) {
+    const before = this._faults.get(key) ?? null;
+    if (before === reason) return;
+    if (reason) this._faults.set(key, reason);
+    else this._faults.delete(key);
+    this.updateStatus(this.connected);
+    if (reason === WAITING || (before === WAITING && !reason)) return;
+    if (reason) this.log(`⚠️ ${this.getDisplayName()}: ${reason}`);
+    else this.log(`✅ ${this.getDisplayName()}: works again (was: ${before})`);
   }
 
   /**
@@ -280,6 +305,7 @@ export class BaseModule {
       return;
     }
 
+    this._faults.clear(); // a new start: each module says again what does not work
     try {
       await this.doConnect();
       this.updateStatus(true);

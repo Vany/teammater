@@ -12,7 +12,7 @@
  * It is not yet implemented via the bus — logs an error if called.
  */
 
-import { BaseModule } from "../base-module.js";
+import { BaseModule, WAITING } from "../base-module.js";
 import { addStreamBadge, paintStreamBadge } from "../../core/stream-health.js";
 import { obs_scene } from "../../actions.js";
 import { getBusToken, busUrl } from "../../bus-token.js";
@@ -39,6 +39,7 @@ export class OBSModule extends BaseModule {
     this.ALERT_COOLDOWN_MS = 10_000;
     this._prevDropped = 0;
     this._prevTotal = 0;
+    this._obsSilence = null; // timer: the bus is open but says nothing about OBS
   }
 
   getDisplayName() {
@@ -162,6 +163,8 @@ export class OBSModule extends BaseModule {
     }
     const url = busUrl(token);
     this.log(`📺 Connecting to OBS bus...`);
+    this.setFault("obs", WAITING);
+    this._expectObs();
 
     try {
       this.ws = new WebSocket(url);
@@ -179,6 +182,7 @@ export class OBSModule extends BaseModule {
       };
 
       this.ws.onclose = (event) => {
+        clearTimeout(this._obsSilence);
         this.updateStatus(false);
         this.streaming = false;
         this.recording = false;
@@ -203,6 +207,7 @@ export class OBSModule extends BaseModule {
 
   async doDisconnect() {
     this._cleanupReconnect();
+    clearTimeout(this._obsSilence);
     this._stopViewerPoll();
     if (this.ws) {
       this.ws.close(1000);
@@ -237,11 +242,34 @@ export class OBSModule extends BaseModule {
     } catch {}
   }
 
+  /**
+   * The bus is our own server; OBS Studio stands behind it. While the server has
+   * OBS it sends obs_streaming every 2 s, so silence means OBS is gone or hung.
+   */
+  _expectObs() {
+    clearTimeout(this._obsSilence);
+    this._obsSilence = setTimeout(
+      () => this.setFault("obs", "the server hears nothing from OBS Studio"),
+      15_000,
+    );
+  }
+
+  _obsHeard(connected) {
+    if (!connected) {
+      clearTimeout(this._obsSilence);
+      this.setFault("obs", "the server is not connected to OBS Studio");
+      return;
+    }
+    this._expectObs();
+    this.setFault("obs", null);
+  }
+
   _handleBusMessage(data) {
     try {
       const msg = JSON.parse(data);
       switch (msg.type) {
         case "obs_state":
+          this._obsHeard(!!msg.connected);
           this._applyState(msg);
           break;
         case "obs_scene":
@@ -249,6 +277,7 @@ export class OBSModule extends BaseModule {
           this.scenes = msg.scenes ?? [];
           break;
         case "obs_streaming":
+          this._obsHeard(true);
           this._applyStreaming(msg.streaming);
           break;
         case "obs_recording":

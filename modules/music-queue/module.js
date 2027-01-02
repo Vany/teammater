@@ -6,7 +6,7 @@
  * Broadcasts now-playing state to /obs for the OBS overlay widget.
  */
 
-import { BaseModule } from "../base-module.js";
+import { BaseModule, WAITING } from "../base-module.js";
 import { PersistentDeck } from "../../utils.js";
 import { getBusToken, busUrl } from "../../bus-token.js";
 
@@ -67,6 +67,7 @@ export class MusicQueueModule extends BaseModule {
     this._pongTypes      = new Set(); // which tab types answered the last probe
     this._torndown       = false;  // set by doDisconnect; gates bridge listeners
     this._confirmedTabs  = new Set(); // tab types that have EVER answered a ping
+    this._tabTimer       = null;   // between two asks whether a player tab is open
   }
 
   getDisplayName() { return "🎵 Music Queue"; }
@@ -129,6 +130,9 @@ export class MusicQueueModule extends BaseModule {
 
     this._setupListeners();
     this._connectObs();
+    // Listeners are registered once, above: a script that loads later stays unheard.
+    this.setFault("bridge", bridge.ok ? null : "the MusicBridge UserScript is not loaded in this page");
+    this.setFault("tab", WAITING);
 
     // ALWAYS probe first, empty deck or not. Starting anything synchronously
     // here races the status_reply that would tell us a YouTube tab from before
@@ -136,6 +140,7 @@ export class MusicQueueModule extends BaseModule {
     // start My Vibes straight over it. What to do once the probe answers
     // depends on the deck, and _probe decides that at fire time.
     this._probe();
+    this._watchTab();
 
     this.log(`✅ Music Queue initialized (${this.queue.size()} queued)`);
   }
@@ -161,6 +166,7 @@ export class MusicQueueModule extends BaseModule {
   _probe() {
     this._cancelProbe();
     this._pongReceived = false;
+    this._tabAsked = false; // from here on a pong is the probe's
     this._pongTypes.clear();
     // "all", not "yandex": a YouTube player tab left over from before a panel
     // reload must be discovered too, so it can be ADOPTED rather than played
@@ -176,6 +182,7 @@ export class MusicQueueModule extends BaseModule {
         this.log("⏸️ Restore probe abandoned — module no longer enabled");
         return;
       }
+      if (!this._pongReceived) this._noTab();
       if (this.currentlyPlaying) return; // adopted a live tab meanwhile
       if (this.queue.size() === 0) {
         // No deck to protect: hand to My Vibes, which consumes nothing and
@@ -224,6 +231,37 @@ export class MusicQueueModule extends BaseModule {
     return this._pongTypes.has("yandex");
   }
 
+  /**
+   * Is a player tab open at all? Asked every minute: a closed tab sends no event.
+   * Not while the probe or the watchdog waits for an answer of its own: a pong
+   * to this ask from the other tab would pass for theirs. They set the fault too.
+   * @private
+   */
+  _watchTab(again = false) {
+    clearTimeout(this._tabTimer);
+    if (!bridge.ok) return;
+    if (this._probeTimer || this._watchdogTimer) {
+      this._tabTimer = setTimeout(() => this._watchTab(), 60_000);
+      return;
+    }
+    this._tabAsked = true;
+    this._tabAnswered = false;
+    bridge.send("ping", null, "all");
+    this._tabTimer = setTimeout(() => {
+      const missed = this._tabAsked && !this._tabAnswered;
+      this._tabAsked = false;
+      // One miss can be the tab loading its next page; ask once more.
+      if (missed && !again) return this._watchTab(true);
+      if (missed) this._noTab();
+      this._tabTimer = setTimeout(() => this._watchTab(), 55_000);
+    }, 5000);
+  }
+
+  /** @private */
+  _noTab() {
+    this.setFault("tab", "no player tab answers, open music.yandex.ru");
+  }
+
   /** @private */
   _cancelProbe() {
     if (this._probeTimer) { clearTimeout(this._probeTimer); this._probeTimer = null; }
@@ -234,6 +272,7 @@ export class MusicQueueModule extends BaseModule {
     // Bridge listeners cannot be unregistered (no such API in the UserScript),
     // so this flag is what stops them acting — see _live()/_on().
     this._torndown = true;
+    clearTimeout(this._tabTimer);
     this._cancelProbe();
     this._stopWatchdog();
     if (this._obsWs) {
@@ -442,6 +481,11 @@ export class MusicQueueModule extends BaseModule {
     });
 
     this._on("pong", ({ type }) => {
+      this.setFault("tab", null);
+      if (this._tabAsked) {
+        this._tabAnswered = true; // _watchTab's, every minute: the queue need not know
+        return;
+      }
       this.log(`🏓 Pong from ${type}`);
       this._pongReceived = true;
       if (type) {
@@ -531,6 +575,7 @@ export class MusicQueueModule extends BaseModule {
       this._watchdogPongTimeout = setTimeout(() => {
         this._watchdogPongTimeout = null;
         if (this._pongReceived) return;
+        this._noTab();
         // "Never answered" is NOT "died mid-track", and only the second one
         // justifies eating a paid request. If this tab type has never once
         // ponged, the tab does not exist — advancing would shift and persist

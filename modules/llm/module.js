@@ -289,7 +289,7 @@ Disallowed (use mute tool):
     await super.initialize(container);
 
     // 🤖 icon — model state indicator (idle/busy/error), placed right after the
-    // connection dot. Dot = Ollama reachable; 🤖 = model actively working or idle.
+    // connection dot. Dot = Ollama answers, has the model, last answer went well; 🤖 = model actively working or idle.
     const llmIcon = document.createElement("span");
     llmIcon.className = "llm-icon llm-icon-disconnected";
     llmIcon.title = "LLM model state";
@@ -675,6 +675,15 @@ Disallowed (use mute tool):
 
     this.log(`🤖 Connecting to Ollama at ${baseUrl}...`);
 
+    // Armed before the first check, and kept when it fails: with Ollama down at
+    // page load nothing else would ever notice it coming up.
+    // Clear first: a zombie timer from a previous cycle would otherwise be
+    // orphaned by this assignment and keep firing forever alongside the new one.
+    if (this.healthCheckTimer) clearInterval(this.healthCheckTimer);
+    if (healthCheckInterval > 0) {
+      this.healthCheckTimer = setInterval(() => this.checkHealth(), healthCheckInterval);
+    }
+
     try {
       const healthy = await this.checkHealth();
 
@@ -688,18 +697,6 @@ Disallowed (use mute tool):
         if (thinkingOn && maxTok < 4096) {
           this.log(`⚠️ Thinking mode is ON but Max Tokens is ${maxTok} — recommended ≥ 4096, responses may be cut off`);
         }
-
-        // Clear first: a zombie timer from a previous cycle would otherwise be
-        // orphaned by this assignment and keep firing forever alongside the new one.
-        if (this.healthCheckTimer) clearInterval(this.healthCheckTimer);
-        if (healthCheckInterval > 0) {
-          this.healthCheckTimer = setInterval(() => this.checkHealth(), healthCheckInterval);
-        }
-
-        await this.populateModels();
-
-        // Pre-build tools cache — LLM_ACTIONS is static, no need to rebuild per cycle
-        this._toolsCache = this._buildTools();
 
         return true;
       } else {
@@ -726,9 +723,28 @@ Disallowed (use mute tool):
   }
 
   /**
+   * Guard at FIRE time, like _scheduleReconnect does. disconnect() early-
+   * returns when the module is already !connected — which is exactly the
+   * state Ollama going down leaves it in — so doDisconnect(), the only
+   * place this timer is cleared, never runs. The interval then outlives the
+   * module: when Ollama came back it called updateStatus(true) and the bot
+   * resumed reading chat and posting replies with its checkbox OFF, because
+   * index.js gates monitorChat on isConnected() alone. Stop the timer here,
+   * so the zombie also collects itself.
+   * @private
+   */
+  _stopIfDisabled() {
+    if (this.isEnabled()) return false;
+    clearInterval(this.healthCheckTimer);
+    this.healthCheckTimer = null;
+    return true;
+  }
+
+  /**
    * Check if Ollama server is healthy
    */
   async checkHealth() {
+    if (this._stopIfDisabled()) return false;
     const baseUrl = this.getConfigValue("base_url", "http://localhost:11434");
 
     try {
@@ -740,24 +756,12 @@ Disallowed (use mute tool):
         signal: controller.signal,
       });
 
+      // Still inside the 5 s: a server that stalls in the body is not healthy.
+      const models = response.ok ? ((await response.json()).models ?? []) : [];
       clearTimeout(timeoutId);
       this.lastHealthCheck = Date.now();
 
-      // Guard at FIRE time, like _scheduleReconnect does. disconnect() early-
-      // returns when the module is already !connected — which is exactly the
-      // state Ollama going down leaves it in — so doDisconnect(), the only
-      // place this timer is cleared, never runs. The interval then outlives the
-      // module: when Ollama came back it called updateStatus(true) and the bot
-      // resumed reading chat and posting replies with its checkbox OFF, because
-      // index.js gates monitorChat on isConnected() alone. Stop the timer here,
-      // so the zombie also collects itself.
-      if (!this.isEnabled()) {
-        if (this.healthCheckTimer) {
-          clearInterval(this.healthCheckTimer);
-          this.healthCheckTimer = null;
-        }
-        return false;
-      }
+      if (this._stopIfDisabled()) return false;
 
       const wasConnected = this.connected;
       const isHealthy = response.ok;
@@ -767,13 +771,22 @@ Disallowed (use mute tool):
 
         if (isHealthy) {
           this._setIndicator("idle");
-          this.log(`✅ Ollama server is back online`);
+          this.log(`✅ Ollama server is online`);
+          this.setFault("answer", null); // a new start; the next answer will tell
+          // Here, not in doConnect: it may come up long after the page did. Once
+          // only: with the chosen model missing, populateModels picks another.
+          if (!this._toolsCache) {
+            await this.populateModels();
+            // Pre-build tools cache — LLM_ACTIONS is static, no need to rebuild per cycle
+            this._toolsCache = this._buildTools();
+          }
         } else {
           this._setIndicator("disconnected");
           this.log(`⚠️ Ollama server stopped responding`);
         }
       }
 
+      if (isHealthy) this._checkModel(models);
       return isHealthy;
     } catch (error) {
       const wasConnected = this.connected;
@@ -786,6 +799,21 @@ Disallowed (use mute tool):
 
       return false;
     }
+  }
+
+  /** The server answers; can it also answer with the chosen model? */
+  _checkModel(models) {
+    const chosen = this.getConfigValue("model_name", "");
+    // Ollama lists "name:latest" for a model asked for as "name".
+    const has = models.some((m) => m.name === chosen || m.name === `${chosen}:latest`);
+    this.setFault(
+      "model",
+      models.length === 0
+        ? "Ollama has no models"
+        : chosen && !has
+          ? `Ollama does not have the chosen model ${chosen}`
+          : null,
+    );
   }
 
   /**
@@ -1665,11 +1693,13 @@ ${this.getConfigValue("rules", "") || this.getConfig().features.rules.default}`,
       // during the loop stays unprocessed and is picked up by the next run.
       commitMarker();
       this._setIndicator("idle");
+      this.setFault("answer", null);
     } catch (error) {
       // Advance even on failure to avoid retrying the same batch — but only to
       // the snapshot, for the same reason as the success path.
       commitMarker();
       this._setIndicator("error");
+      this.setFault("answer", `the last answer failed: ${error.message}`);
       this.log(`💥 LLM processing error: ${error.message}`);
     }
   }

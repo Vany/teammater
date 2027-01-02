@@ -14,7 +14,7 @@
  * - Stream health badge (core/stream-health.js), with what Twitch shows: live, viewers
  */
 
-import { BaseModule } from "../base-module.js";
+import { BaseModule, WAITING } from "../base-module.js";
 import { mountStreamHealth } from "../../core/stream-health.js";
 import { parseIrcTags, parseIrcMessage, request } from "../../utils.js";
 
@@ -252,6 +252,7 @@ export class TwitchChatModule extends BaseModule {
     // Same fix as echowire:77, minecraft:69, obs:113, eventsub:250.
     this.shouldReconnect = true;
 
+    this.setFault("room", WAITING); // open is not in: Twitch still has to let us into the channel
     this.ws = new WebSocket(ircUrl);
 
     this.ws.onerror = (error) => {
@@ -259,6 +260,7 @@ export class TwitchChatModule extends BaseModule {
     };
 
     this.ws.onclose = () => {
+      clearTimeout(this._silence);
       this.log("❌ WebSocket closed");
       this.updateStatus(false);
       this._scheduleReconnect();
@@ -273,6 +275,7 @@ export class TwitchChatModule extends BaseModule {
 
       this.log(`✅ Connected to #${this.channel} as ${this.username}`);
       this.updateStatus(true);
+      this._heard();
 
       // Kick off following list fetch asynchronously — don't block IRC
       this._fetchFollowing().catch((err) =>
@@ -281,6 +284,7 @@ export class TwitchChatModule extends BaseModule {
     };
 
     this.ws.onmessage = (event) => {
+      this._heard();
       this._handleIrcMessage(event.data);
     };
 
@@ -351,6 +355,7 @@ export class TwitchChatModule extends BaseModule {
    */
   async doDisconnect() {
     this.log("🔌 Disconnecting from Twitch IRC...");
+    clearTimeout(this._silence);
     this._cleanupReconnect();
 
     // Clear friend presence and notify mobile
@@ -359,6 +364,30 @@ export class TwitchChatModule extends BaseModule {
     this._broadcastFriends(null);
 
     this.log("✅ Disconnected from Twitch IRC");
+  }
+
+  /**
+   * A dead connection looks open for minutes (Wi-Fi gone, the Mac slept). After
+   * a minute without a line we ask, and no answer in 15 s means start over. So
+   * does a minute of silence when Twitch never let us into the channel.
+   * @private
+   */
+  _heard() {
+    clearTimeout(this._silence);
+    const startOver = () => {
+      if (!this.ws) return;
+      this.log("❌ Twitch Chat went silent, starting over");
+      this.ws.onclose = null;
+      this.ws.close();
+      this.updateStatus(false);
+      this._scheduleReconnect();
+    };
+    this._silence = setTimeout(() => {
+      if (this.ws?.readyState !== WebSocket.OPEN) return;
+      if (this._faults.get("room") === WAITING) return startOver();
+      this._silence = setTimeout(startOver, 15_000);
+      this.ws.send("PING :alive");
+    }, 60_000);
   }
 
   /**
@@ -388,6 +417,11 @@ export class TwitchChatModule extends BaseModule {
       this.ws.send("PONG :tmi.twitch.tv");
       return;
     }
+
+    // Twitch's own lines only: a viewer's text comes after " PRIVMSG ".
+    if (/^(@\S+ )?:tmi\.twitch\.tv ROOMSTATE #/.test(data)) this.setFault("room", null);
+    const refused = data.match(/^:tmi\.twitch\.tv NOTICE \* :(.*)/);
+    if (refused) this.setFault("room", `Twitch did not let us in: ${refused[1]}`);
 
     if (this._handleMembershipEvent(data)) return;
 

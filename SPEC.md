@@ -771,7 +771,7 @@ Each module's UI is auto-generated:
 .module (container)
   .module-header
     .module-enable-checkbox (leftmost)
-    .status-indicator (colored dot: green=connected, red=disconnected, gray=disabled)
+    .status-indicator (dot: green = connected AND no fault, else red; see "Module dots")
     h3 (module title with emoji)
     .control-toggle (if hasControlPanel(), music note icon)
     .config-toggle (gear icon)
@@ -780,6 +780,21 @@ Each module's UI is auto-generated:
     [custom content from module's initialize()]
   .control-panel (if hasControlPanel(), modal or inline panel)
 ```
+
+### Module dots
+Green means the component works, not that the module started. `BaseModule.setFault(key, reason|null)` keeps the dot red while
+a part behind the link is broken; `isConnected()` is unaffected (actions decide by it). The reason goes to the log once per
+change, never to the panel. What is checked beyond the open link:
+- OBS Studio: the server has OBS (`obs_state.connected`) and its 2 s reports keep coming (15 s of silence = fault)
+- Echowire: the phone's `hello` has come, older than protocol v3 (v3 renamed the results)
+- LLM: Ollama has models, the chosen one among them; the last answer did not fail. Ollama may come up after the page
+- Music Queue: the UserScript is in the page and a player tab answers (asked every minute)
+- Twitch Chat: Twitch let us into the channel (ROOMSTATE); a quiet minute is probed with PING
+- Twitch EventSub: every subscription accepted, the rewards loaded; no keepalive for two periods = reconnect
+- Twitch Stream: the outcome of every Twitch API call (`onTwitchApi`): unreachable, 5xx or 401 = fault
+- YouTube Chat: the reader's `/status`: no error, YouTube answered within 2 minutes (asked every 30 s)
+- GLaDOS link: the handshake, and the last clip could be played
+- Minaret: the socket alone; the game opens it with the world and closes it with the world
 
 ### State Management
 

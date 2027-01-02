@@ -13,7 +13,7 @@
  */
 
 import { BaseModule } from "../base-module.js";
-import { request } from "../../utils.js";
+import { onTwitchApi, request } from "../../utils.js";
 
 export class TwitchStreamModule extends BaseModule {
   constructor() {
@@ -21,6 +21,15 @@ export class TwitchStreamModule extends BaseModule {
     this.currentUserId = null;
     this.presets = {};
     this.currentPreset = null;
+
+    // No check of its own after connect: Twitch Chat asks the same API with the
+    // same token every 30 s, and every call's outcome is told here.
+    onTwitchApi((reason) => {
+      if (!this.isEnabled() || !this.currentUserId) return;
+      this.setFault("api", reason);
+      // Failed at connect, answers now: nothing else would bring it back.
+      if (!reason && !this.connected && !this._connecting) this.connect().catch(() => {});
+    });
   }
 
   /**
@@ -194,7 +203,12 @@ export class TwitchStreamModule extends BaseModule {
 
     // The only thing this module does is call Helix; if the probe call fails
     // every later call fails too, so a green light here would be a lie.
-    await this.getCurrentStreamInfo();
+    this._connecting = true; // this call is told to the listener above too
+    try {
+      await this.getCurrentStreamInfo();
+    } finally {
+      this._connecting = false;
+    }
     this.log("✅ Stream module initialized");
   }
 

@@ -13,7 +13,7 @@
  * Based on connectEventSub() from index.js
  */
 
-import { BaseModule } from "../base-module.js";
+import { BaseModule, WAITING } from "../base-module.js";
 import { request } from "../../utils.js";
 
 /**
@@ -159,7 +159,44 @@ export class TwitchEventSubModule extends BaseModule {
    */
   setCustomRewards(rewards) {
     this.customRewards = rewards;
+    this._needRewards();
     this._updateRewardsList();
+  }
+
+  /**
+   * Without the map a redemption is taken, the points are spent and nothing runs.
+   * @private
+   */
+  _needRewards() {
+    const some = Object.keys(this.customRewards).length > 0;
+    this.setFault("rewards", some ? null : "no channel point reward is loaded, redemptions would do nothing");
+    return !some;
+  }
+
+  /**
+   * The page loads the rewards once, right after its first connect. When that
+   * came too early (Twitch was failing), the connect that succeeds loads them.
+   */
+  setRewardsLoader(load) {
+    this._loadRewards = load;
+    return this._loadMissingRewards();
+  }
+
+  async connect() {
+    await super.connect();
+    await this._loadMissingRewards();
+  }
+
+  /** @private */
+  async _loadMissingRewards() {
+    clearTimeout(this._rewardsRetry);
+    if (!this.connected || !this._loadRewards || !this._needRewards()) return;
+    try {
+      await this._loadRewards();
+    } catch (error) {
+      this.log(`⚠️ Rewards not loaded, again in 30 s: ${error.message}`);
+      this._rewardsRetry = setTimeout(() => this._loadMissingRewards(), 30_000);
+    }
   }
 
   /**
@@ -267,6 +304,7 @@ export class TwitchEventSubModule extends BaseModule {
     // disconnect and nothing else ever sets it back, so an uncheck/recheck
     // cycle would otherwise leave the module unable to recover from a drop.
     this.shouldReconnect = true;
+    if (Object.keys(this.customRewards).length === 0) this.setFault("rewards", WAITING);
 
     // Drop a socket left over from a previous attempt before overwriting the
     // reference — detach onclose first so its reconnect does not race ours.
@@ -278,6 +316,7 @@ export class TwitchEventSubModule extends BaseModule {
     this.log(`🎯 Connecting to EventSub at ${eventsubUrl}...`);
 
     const ready = this._createReadyGate();
+    const fail = this._readyReject; // this attempt's: a late answer must not judge the next one
     this.ws = new WebSocket(eventsubUrl);
 
     this.ws.onopen = () => {
@@ -289,6 +328,7 @@ export class TwitchEventSubModule extends BaseModule {
     };
 
     this.ws.onclose = () => {
+      clearTimeout(this._silence);
       this.log("❌ EventSub disconnected");
       this.updateStatus(false);
       this.sessionId = null;
@@ -306,7 +346,7 @@ export class TwitchEventSubModule extends BaseModule {
         await this._handleEventSubMessage(event.data);
       } catch (error) {
         this.log(`💥 EventSub: ${error.message}`);
-        this._failReady(error);
+        fail(error);
       }
     };
 
@@ -318,12 +358,17 @@ export class TwitchEventSubModule extends BaseModule {
       // a reconnect timer cannot fix, so drop the socket instead of leaving an
       // open, subscription-less connection behind a red indicator.
       // If it already closed, onclose has scheduled the retry: that one IS
-      // transient, so leave it alone.
-      if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-        this.shouldReconnect = false;
+      // transient, so leave it alone. So is silence, or an API that did not
+      // answer: only Twitch's own 4xx is a refusal (409: an old session still
+      // holds the slot; 429: too many calls; both pass).
+      // CONNECTING counts too: it would open later, behind a red dot, for nobody.
+      if (this.ws && this.ws.readyState <= WebSocket.OPEN) {
+        clearTimeout(this._silence);
         this.ws.onclose = null;
         this.ws.close();
         this.ws = null;
+        if (/API request failed: 4(?!09|29)\d\d/.test(error.message)) this.shouldReconnect = false;
+        else this._scheduleReconnect();
       }
       throw error;
     }
@@ -334,6 +379,7 @@ export class TwitchEventSubModule extends BaseModule {
    */
   async doDisconnect() {
     this.log("🔌 Disconnecting from EventSub...");
+    clearTimeout(this._silence);
 
     // Cleanup using shared helper
     this._cleanupReconnect();
@@ -437,6 +483,7 @@ export class TwitchEventSubModule extends BaseModule {
       this._failReady(new Error("EventSub socket error (migrated)"));
     };
     newWs.onclose = () => {
+      clearTimeout(this._silence);
       this.log("❌ EventSub disconnected");
       this.updateStatus(false);
       this.sessionId = null;
@@ -454,13 +501,36 @@ export class TwitchEventSubModule extends BaseModule {
   }
 
   /**
+   * Twitch sends something at least every keepalive_timeout_seconds. Silence
+   * means the connection is dead even while the browser still calls it open
+   * (Wi-Fi gone, the Mac slept), and no close event comes for minutes.
+   * @private
+   */
+  _heard(keepaliveSeconds) {
+    if (keepaliveSeconds) this._keepalive = keepaliveSeconds;
+    clearTimeout(this._silence);
+    this._silence = setTimeout(() => {
+      if (!this.ws) return;
+      this.log("❌ EventSub: no keepalive from Twitch, starting over");
+      this.ws.onclose = null;
+      this.ws.close();
+      this.sessionId = null;
+      this.updateStatus(false);
+      this._failReady(new Error("EventSub went silent"));
+      this._scheduleReconnect();
+    }, ((this._keepalive ?? 10) * 2 + 5) * 1000);
+  }
+
+  /**
    * Handle EventSub message
    */
   async _handleEventSubMessage(data) {
     const msg = JSON.parse(data);
     const type = msg.metadata?.message_type;
+    this._heard(msg.payload?.session?.keepalive_timeout_seconds);
 
     if (type === "session_welcome") {
+      const resolve = this._readyResolve; // as in doConnect: this attempt's own
       this.sessionId = msg.payload.session.id;
       this.log(`✅ EventSub session: ${this.sessionId}`);
 
@@ -472,7 +542,7 @@ export class TwitchEventSubModule extends BaseModule {
       // No updateStatus(true) here — connect() sets it after doConnect()
       // resolves, which happens only if every subscription below succeeded.
       await this._subscribeAll();
-      this._readyResolve();
+      resolve();
       return;
     }
 

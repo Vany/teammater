@@ -301,6 +301,7 @@ export class GladosLinkModule extends BaseModule {
     const message = `${FAILURE_HINT[reason]}${err?.message ? ` (${err.message})` : ""}`;
     this._emit("error", { cmd: "say", cid, reason, message });
     this._fail(message);
+    this.setFault("voice", "the last line could not be played");
     return new Error(`${reason}: ${message}`);
   }
 
@@ -335,6 +336,7 @@ export class GladosLinkModule extends BaseModule {
       throw e;
     }
     started = true;
+    this.setFault("voice", null);
     this._announceEmotion(emotion);
   }
 
@@ -379,6 +381,7 @@ export class GladosLinkModule extends BaseModule {
         if (m.type !== "kira_audio_state" || m.id !== id) return;
         if (m.state === "started") {
           started = true;
+          this.setFault("voice", null);
           clearTimeout(timer);
           // The overlay may be reloaded mid-clip and never say "ended": don't block the queue for good.
           timer = setTimeout(done, 120000);
@@ -464,7 +467,10 @@ export class GladosLinkModule extends BaseModule {
         // result is sent; "not-allowed" is the same autoplay block as audio's NotAllowedError.
         u.onerror = (e) => this._playFailed({ name: e.error === "not-allowed" ? "NotAllowedError" : "SpeechError", message: `speech: ${e.error}` }, cid);
         // Browser voice: announced when speech actually starts (it may wait behind other speech).
-        u.onstart = () => this._announceEmotion(emotionOf(a.text));
+        u.onstart = () => {
+          this.setFault("voice", null);
+          this._announceEmotion(emotionOf(a.text));
+        };
         speechSynthesis.speak(u);
         this.log(`🗣️ GLaDOS: ${plain}`);
         return "spoken";
