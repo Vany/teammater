@@ -11,6 +11,7 @@
  */
 
 import { BaseModule } from "../base-module.js";
+import { mountStreamHealth } from "../../core/stream-health.js";
 
 export class YouTubeChatModule extends BaseModule {
   constructor() {
@@ -43,6 +44,11 @@ export class YouTubeChatModule extends BaseModule {
         },
       },
     };
+  }
+
+  async initialize(container) {
+    await super.initialize(container);
+    mountStreamHealth(this, "youtube");
   }
 
   /** param {Function} handler - called with {username, message, userId, messageId, badges} */

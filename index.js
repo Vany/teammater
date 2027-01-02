@@ -170,13 +170,13 @@ function registerModules() {
   moduleManager.register("glados-link", new GladosLinkModule());
   moduleManager.register("obs", new OBSModule());
 
+  // The two chats stand together, YouTube above Twitch: panels follow this order
+  moduleManager.register("youtube-chat", new YouTubeChatModule());
+
   // Twitch integration
   moduleManager.register("twitch-chat", new TwitchChatModule());
   moduleManager.register("twitch-eventsub", new TwitchEventSubModule());
   moduleManager.register("twitch-stream", new TwitchStreamModule());
-
-  // YouTube
-  moduleManager.register("youtube-chat", new YouTubeChatModule());
 
   log("📦 Registered 9 modules");
 }

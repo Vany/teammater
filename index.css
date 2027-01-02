@@ -1014,6 +1014,20 @@ a:visited {
 }
 
 /* ============================
+   STREAM HEALTH (Twitch Chat and YouTube Chat panels)
+   ============================ */
+
+.stream-health {
+    padding: 4px 10px;
+    font-size: 12px;
+    color: #aaa;
+}
+
+.stream-health .health-ok { color: #44dd88; }
+.stream-health .health-warn { color: #ffcc00; }
+.stream-health .health-bad { color: #ff4444; font-weight: 700; }
+
+/* ============================
    OBS MODULE INDICATORS
    ============================ */
 
@@ -1037,6 +1051,21 @@ a:visited {
 .obs-stream-indicator.obs-warning {
     opacity: 1;
     filter: grayscale(0%) sepia(100%) saturate(300%) hue-rotate(-20deg);
+    animation: obs-warning-pulse 1s ease-in-out infinite;
+}
+
+/* The stream badge is a traffic light: the dish itself is grey, so each level tints it. */
+.obs-stream-indicator.obs-active {
+    filter: grayscale(100%) brightness(0.75) sepia(100%) saturate(900%) hue-rotate(75deg);
+}
+
+.obs-stream-indicator.obs-warning {
+    filter: grayscale(100%) brightness(0.85) sepia(100%) saturate(900%) hue-rotate(5deg);
+}
+
+.obs-stream-indicator.obs-bad {
+    opacity: 1;
+    filter: grayscale(100%) brightness(0.6) sepia(100%) saturate(1500%) hue-rotate(-50deg);
     animation: obs-warning-pulse 1s ease-in-out infinite;
 }
 

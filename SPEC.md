@@ -144,6 +144,14 @@ The application uses a clean modular architecture with **8 independent modules**
    - Receives the channel's YouTube live chat, read only, as server-sent events from a reader outside the page (default `http://127.0.0.1:8097/chat`); connected = the reader answers, not that a broadcast is on
    - Mixed with Twitch in the log, on the phone and in Minecraft; every line carries its source: `[TW]`/`[YT]`, and `source` in the bus message `chat_message`
    - YouTube lines run no chat action, give no Twitch menu on the phone and stay out of the LLM's chat history; a line a chat rule matches is not sent to Minecraft
+   - Its panel stands right above Twitch Chat
+
+**Stream health** (`core/stream-health.js`): the OBS, Twitch Chat and YouTube Chat panels carry the same 📡 badge; the two chats add a line of words and what the platform shows (live, viewers, duration).
+   - YouTube: its Live Streaming API (`good`/`ok`/`bad` and the issues it names). Needs the owner's sign-in once, `youtube.readonly`: open `http://127.0.0.1:8098/connect` on this computer
+   - Twitch: its API has no health, so the badge joins live/viewers (Helix, every 30 s) with the leg relay → Twitch (kbps Twitch confirmed, dropped frames, time since connect). OBS's own numbers stand in only when OBS streams past the relay and Twitch shows the broadcast
+   - "Viewers get": what Twitch's web player is given without a sign-in (size, fps, declared kbps, age of the newest video). Unofficial, words only: no part in the badge or the alarm
+   - Both from a reader outside the page (`http://127.0.0.1:8098/health`, SSE). Unknown = "no data", never green
+   - Trouble in two of six readings, or new dropped frames → log line and the 👻 Boo sound; the phone gets `stream_health {platform, level, text, site}`
 
 ## Core Functionality
 

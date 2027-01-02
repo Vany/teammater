@@ -13,6 +13,7 @@
  */
 
 import { BaseModule } from "../base-module.js";
+import { addStreamBadge, paintStreamBadge } from "../../core/stream-health.js";
 import { obs_scene } from "../../actions.js";
 import { getBusToken, busUrl } from "../../bus-token.js";
 import { request } from "../../utils.js";
@@ -81,14 +82,7 @@ export class OBSModule extends BaseModule {
   async initialize(container) {
     await super.initialize(container);
 
-    const header = this.ui.container.querySelector(".module-header");
-    const statusIndicator = header.querySelector(".status-indicator");
-
-    this.streamIndicator = document.createElement("span");
-    this.streamIndicator.className = "obs-stream-indicator";
-    this.streamIndicator.title = "Streaming status";
-    this.streamIndicator.textContent = "📡";
-    statusIndicator.after(this.streamIndicator);
+    this.streamIndicator = addStreamBadge(this.ui.container);
 
     this.recordIndicator = document.createElement("span");
     this.recordIndicator.className = "obs-record-indicator";
@@ -438,22 +432,17 @@ export class OBSModule extends BaseModule {
   updateCustomIndicators() {
     if (this.streamIndicator) {
       if (!this.connected) {
-        this.streamIndicator.className = "obs-stream-indicator obs-disconnected";
-        this.streamIndicator.title = "Not connected";
+        paintStreamBadge(this.streamIndicator, "unknown", "Not connected");
       } else if (this.streaming) {
         const { rate, dropped } = this.getDroppedFrames();
         if (rate > 1) {
-          this.streamIndicator.className = "obs-stream-indicator obs-warning";
-          this.streamIndicator.title = `Streaming (${dropped} dropped, ${rate.toFixed(1)}%)`;
+          paintStreamBadge(this.streamIndicator, "warn", `Streaming (${dropped} dropped, ${rate.toFixed(1)}%)`);
         } else {
-          this.streamIndicator.className = "obs-stream-indicator obs-active";
-          this.streamIndicator.title = `Streaming (${dropped} dropped)`;
+          paintStreamBadge(this.streamIndicator, "ok", `Streaming (${dropped} dropped)`);
         }
       } else {
-        this.streamIndicator.className = "obs-stream-indicator obs-inactive";
-        this.streamIndicator.title = "Not streaming";
+        paintStreamBadge(this.streamIndicator, "off", "Not streaming");
       }
-      this.streamIndicator.textContent = "📡";
     }
 
     if (this.recordIndicator) {

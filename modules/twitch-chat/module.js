@@ -11,10 +11,12 @@
  * - Chat history for LLM monitoring
  * - Following list fetch + friend presence detection (JOIN/PART)
  *   Broadcasts: friend_joined { user }, friends_watching { users[] }
+ * - Stream health badge (core/stream-health.js), with what Twitch shows: live, viewers
  */
 
 import { BaseModule } from "../base-module.js";
-import { parseIrcTags, parseIrcMessage } from "../../utils.js";
+import { mountStreamHealth } from "../../core/stream-health.js";
+import { parseIrcTags, parseIrcMessage, request } from "../../utils.js";
 
 const CHAT_STORAGE_KEY = "CHAT";
 
@@ -38,6 +40,8 @@ export class TwitchChatModule extends BaseModule {
     this.followingSet = new Set();    // lowercase logins we follow (friends)
     this.watchingFriends = new Set(); // friends detected via IRC JOIN (watching stream, bold)
     this.chattingFriends = new Set(); // friends seen via PRIVMSG only (in chat, normal weight)
+    this.site = null; // what Twitch shows of the channel: {live, viewers, startedAt}, null = unknown
+    this.siteTimer = null;
   }
 
   /**
@@ -153,6 +157,7 @@ export class TwitchChatModule extends BaseModule {
    */
   async initialize(container) {
     await super.initialize(container);
+    mountStreamHealth(this, "twitch", () => this.site);
 
     const btn = document.createElement("button");
     btn.textContent = "🔑 Re-login with Twitch";
@@ -177,11 +182,41 @@ export class TwitchChatModule extends BaseModule {
     this.userId = userId;
     const configChannel = this.getConfigValue("channel", "").trim();
     this.channel = configChannel || username;
+    this._followSite();
 
     if (this.enabled && !this.connected) {
       this.log("🔑 Authentication set, connecting...");
       await this.connect();
     }
+  }
+
+  /**
+   * Keep asking Twitch whether the signed-in user is live. Polled: EventSub has
+   * stream.online but nothing for the viewer count. It runs whether or not the
+   * chat is connected: the health of the stream does not hang on the chat.
+   */
+  _followSite() {
+    clearInterval(this.siteTimer);
+    this.site = null;
+    if (!this.userId) return;
+    const poll = async () => {
+      try {
+        const response = await request(
+          `https://api.twitch.tv/helix/streams?user_id=${this.userId}`,
+          { signal: AbortSignal.timeout(10_000) },
+        );
+        const stream = (await response.json()).data[0];
+        this.site = {
+          live: !!stream,
+          viewers: stream?.viewer_count ?? null,
+          startedAt: stream?.started_at ?? null,
+        };
+      } catch {
+        this.site = null; // the panel says "no data"
+      }
+    };
+    this.siteTimer = setInterval(poll, 30_000);
+    poll();
   }
 
   /**

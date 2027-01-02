@@ -168,6 +168,12 @@
     #viewer-count::after { content: ' 👁'; font-size: 14px; }
     #stream-quality { font-size: 12px; margin-top: 3px; color: #aaa; }
 
+    /* ── Health of the stream on its way to each platform ── */
+    #health-section { font-size: 12px; color: #aaa; padding: 0 14px; flex-shrink: 0; }
+    #health-section .health-ok { color: #44dd88; }
+    #health-section .health-warn { color: #ffcc00; }
+    #health-section .health-bad { color: #ff4444; font-weight: 700; }
+
     /* ── Heart rate + Song row ── */
     #meta-row {
       display: flex;
@@ -523,6 +529,9 @@
       <div id="stream-quality"></div>
     </div>
 
+    <!-- Twitch and YouTube legs (hidden until the page sends stream_health) -->
+    <div id="health-section"></div>
+
     <!-- Heart rate + Song name -->
     <div id="meta-row">
       <div id="heartrate-section" style="display:none">
@@ -739,6 +748,9 @@ function handleMsg(msg) {
     case 'chat_message':
       appendChatLog(msg.user, msg.text, msg.source);
       break;
+    case 'stream_health':
+      renderStreamHealth(msg);
+      break;
     case 'friend_appeared':
       onFriendAppeared(msg.user);
       break;
@@ -781,6 +793,30 @@ function renderStreamQuality(info) {
   const color = drop <= 0.5 ? '#44dd88' : drop <= 2 ? '#ffcc00' : '#ff4444';
   document.getElementById('stream-quality').innerHTML =
     `<span style="color:${color}">↓${info.dropped_frames}f</span> &nbsp;${info.bitrate_kbps} kbps`;
+}
+
+// One row per platform, in the words of the page. The page sends about every 5 s;
+// when it stops, the row must not keep the last good number.
+const healthRows = {};
+function renderStreamHealth({ platform, level, text, site }) {
+  const name = { twitch: 'Twitch', youtube: 'YouTube' }[platform];
+  if (!name) return;
+  let row = healthRows[platform];
+  if (!row) {
+    const div = document.createElement('div');
+    row = healthRows[platform] = { leg: document.createElement('span'), site: document.createElement('span') };
+    div.append(`${name}: `, row.leg, ' · ', row.site);
+    document.getElementById('health-section').append(div);
+  }
+  row.leg.className = `health-${level}`;
+  row.leg.textContent = text;
+  row.site.textContent = site;
+  clearTimeout(row.stale);
+  row.stale = setTimeout(() => {
+    row.leg.className = '';
+    row.leg.textContent = 'no data';
+    row.site.textContent = 'no data';
+  }, 20_000);
 }
 
 function renderRecording() {
