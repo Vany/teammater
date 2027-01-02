@@ -711,6 +711,9 @@ with the streamer's Twitch moderator token, and both listeners bind 0.0.0.0.
 // Music Queue module broadcasts now-playing (relayed to mobiles)
 {"type": "now_playing", "title": "Oblivion", "artist": "Grimes, HANA",
  "version": "", "cover": "https://...", "queue_size": 2, "paused": false}
+// Music Queue switched off: the overlay hides its music box, the phone shows "—".
+// Cached like any now_playing; the next song shows the box again.
+{"type": "now_playing", "off": true, "paused": true}
 
 // Mobile → Main page: music remote controls (relayed to main page's music-queue _obsWs)
 {"type": "music_pause"}

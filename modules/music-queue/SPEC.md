@@ -248,7 +248,8 @@ The module receives this and immediately replies with the current song.
 `obs.html` / `obs.js` displays:
 - Artist name, Track title
 - Queue size (`N in queue`; always shown including `0 in queue`)
-- Hidden until first message received
+- Hidden until first message received, and while the module is switched off: `doDisconnect()`
+  sends `{ "type": "now_playing", "off": true, "paused": true }`; the next song shows it again
 
 ---
 

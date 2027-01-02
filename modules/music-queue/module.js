@@ -276,6 +276,11 @@ export class MusicQueueModule extends BaseModule {
     this._cancelProbe();
     this._stopWatchdog();
     if (this._obsWs) {
+      // Hides the overlay's music box. The server caches this line, so an
+      // overlay that reconnects while the module is off stays hidden too.
+      if (this._obsWs.readyState === WebSocket.OPEN) {
+        this._obsWs.send(JSON.stringify({ type: "now_playing", off: true, paused: true }));
+      }
       this._obsWs.onclose = null;
       this._obsWs.close();
       this._obsWs = null;

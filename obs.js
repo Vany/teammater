@@ -80,7 +80,9 @@
     const npVersion = document.getElementById('np-version');
     const npQueue   = document.getElementById('np-queue');
 
-    function onNowPlaying({ artist, title, version, cover, coverFallback, queue_size }) {
+    function onNowPlaying({ off, artist, title, version, cover, coverFallback, queue_size }) {
+        // Music Queue is switched off: no music box at all
+        if (off) { npWidget.classList.remove('visible'); return; }
         npArtist.textContent  = artist  || '';
         npTitle.textContent   = title   || '';
         npVersion.textContent = version || '';
