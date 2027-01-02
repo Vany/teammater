@@ -188,11 +188,11 @@ export const DEFAULT_PRESETS = {
   },
   gaming: {
     title:
-      "🧱🧱🧱 🐽 ✨ Stoneblock 4 ✨ Броня крепка и козы наши ностры 🧱 записываемся на ютубчик",
+      "ATM11: играем вместе с Кирой",
     game_id: "27471", // МАЙНКРАПХТ
     tags: ["English", "Gaming", "Chill"],
     pinned_message:
-      "🐽🧱✨🌊 Сбооорочка !! https://feed-the-beast.com/modpacks/130-ftb-stoneblock-4",
+      "https://www.curseforge.com/minecraft/modpacks/all-the-mods-11",
     rewards_active: ["voice", "hate", "love"],
   },
   social: {
