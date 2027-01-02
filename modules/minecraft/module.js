@@ -40,6 +40,18 @@ export class MinecraftModule extends BaseModule {
           default: "ws://localhost:8765",
           stored_as: "minaret_url",
         },
+        auth_user: {
+          type: "text",
+          label: "Minaret user (empty: no sign-in)",
+          default: "",
+          stored_as: "minaret_auth_user",
+        },
+        auth_password: {
+          type: "password",
+          label: "Minaret password",
+          default: "",
+          stored_as: "minaret_auth_password",
+        },
         reconnect_delay: {
           type: "number",
           label: "Reconnect Delay (ms)",
@@ -62,6 +74,19 @@ export class MinecraftModule extends BaseModule {
   }
 
   /**
+   * A browser WebSocket can't send an Authorization header, so Minaret takes
+   * the sign-in as subprotocols: "minaret.auth" and "b64.<base64url(user:password)>".
+   */
+  _authProtocols() {
+    const user = this.getConfigValue("auth_user", "");
+    const password = this.getConfigValue("auth_password", "");
+    if (!user || !password) return [];
+    const bytes = new TextEncoder().encode(`${user}:${password}`);
+    const b64 = btoa(String.fromCharCode(...bytes));
+    return ["minaret.auth", `b64.${b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`];
+  }
+
+  /**
    * Connect to Minecraft server
    */
   async doConnect() {
@@ -71,7 +96,7 @@ export class MinecraftModule extends BaseModule {
     this.log(`🎮 Connecting to Minecraft at ${url}...`);
 
     try {
-      this.ws = new WebSocket(url);
+      this.ws = new WebSocket(url, this._authProtocols());
 
       // Setup event handlers
       this.ws.onopen = () => {
