@@ -141,15 +141,15 @@ The application uses a clean modular architecture with **8 independent modules**
    - Preset application with reward config sync
 
 9. **YouTube Chat Module** (`modules/youtube-chat/module.js`)
-   - Receives the channel's YouTube live chat, read only, as server-sent events from a reader outside the page (default `http://127.0.0.1:8097/chat`); connected = the reader answers, not that a broadcast is on
+   - Receives the channel's YouTube live chat, read only, as server-sent events from a reader outside the page (its URL has no default); connected = the reader answers, not that a broadcast is on
    - Mixed with Twitch in the log, on the phone and in Minecraft; every line carries its source: `[TW]`/`[YT]`, and `source` in the bus message `chat_message`
    - YouTube lines run no chat action, give no Twitch menu on the phone and stay out of the LLM's chat history; a line a chat rule matches is not sent to Minecraft
    - Its panel stands right above Twitch Chat
 
 **Stream health** (`core/stream-health.js`): the OBS, Twitch Chat and YouTube Chat panels carry the same 📡 badge, colour only, and so does the phone for the two chats. The words (health, live, viewers, duration) are its tooltip.
-   - YouTube: its Live Streaming API (`good`/`ok`/`bad` and the issues it names). Needs the owner's sign-in once, `youtube.readonly`: open `http://127.0.0.1:8098/connect` on this computer
+   - YouTube: its Live Streaming API (`good`/`ok`/`bad` and the issues it names). Needs the owner's sign-in once, `youtube.readonly`: open the reader's `/connect` on this computer
    - Twitch: its API has no health, so the badge joins live/viewers (Helix, every 30 s) with the leg relay → Twitch (kbps Twitch confirmed, dropped frames, time since connect). OBS's own numbers stand in only when OBS streams past the relay and Twitch shows the broadcast
-   - Both from a reader outside the page (`http://127.0.0.1:8098/health`, SSE). Unknown = "no data", never green
+   - Both from a reader outside the page (SSE; its URL is a field of the YouTube Chat config, empty by default: then the badges stay gray, "not configured", and nothing is asked). Unknown = "no data", never green
    - Trouble in two of six readings, or new dropped frames → log line and the 👻 Boo sound; the phone gets `stream_health {platform, level, words}`
 
 ## Core Functionality
@@ -338,6 +338,8 @@ getConfig() {
         label: 'Field Label',
         default: 'default_value',
         stored_as: 'localStorage_key', // optional
+        placeholder: 'an example',     // optional, text and password
+        setup: true,                   // optional: the user's own, no default; see below
         options: [...], // for select
         min/max/step: ... // for range/number
       }
@@ -345,6 +347,10 @@ getConfig() {
   };
 }
 ```
+
+A module with an empty `setup` field is *unconfigured*: gray dot, no connection tried at startup, no error.
+Ticking its checkbox then opens the config panel. Such fields: GLaDOS link's Hub URL, YouTube Chat's reader URL.
+The server's Zigbee climate works the same way: no `TEAMMATER_Z2M_URL` in the environment (`make serve` reads `.env`), no task.
 
 ### Action Closure System
 Actions use closure pattern with configuration parameters:

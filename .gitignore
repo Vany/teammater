@@ -6,3 +6,6 @@
 # (lan_ip.txt) and the stray server/server/ tree cargo leaves behind.
 server/certs/
 server/server/
+
+# This machine's own addresses, read by the Makefile.
+.env

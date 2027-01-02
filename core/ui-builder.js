@@ -244,6 +244,7 @@ export class UIBuilder {
       min,
       max,
       step,
+      placeholder,
     } = fieldConfig;
 
     // Determine localStorage key
@@ -361,6 +362,7 @@ export class UIBuilder {
         // the saved password in plain text on screen. Any OTHER unrecognized
         // type still degrades to a plain text input, unchanged.
         input.type = type === "password" ? "password" : "text";
+        if (placeholder) input.placeholder = placeholder;
         input.setAttribute("stored_as", storageKey);
         input.value = this._getStoredValue(storageKey, defaultValue);
 

@@ -12,6 +12,11 @@
 BIN := teammater-server
 PORT := 8443
 
+# This machine's own addresses, not in git. Known: TEAMMATER_Z2M_URL (Zigbee2MQTT
+# websocket, e.g. ws://127.0.0.1:8081/api); without it there is no room climate.
+-include .env
+export TEAMMATER_Z2M_URL
+
 # Default target
 help:
 	@echo "Teammater Makefile - Available targets:"

@@ -35,7 +35,7 @@ All internal services launch independently at startup. Each service manages its 
            └───────────────────────────────┘  │
            ┌───────────────────────────────┐  │
            │  Zigbee2MQTT climate (T1)     │  │
-           │  ws://c:8081/api              │  │
+           │  TEAMMATER_Z2M_URL            │  │
            │  → obs broadcast chan         │  │
            └───────────────────────────────┘  │
                                      ┌────────▼──────┐
@@ -194,8 +194,8 @@ Zigbee2MQTT is MQTT-first with no REST API. Its frontend WebSocket bridge is the
 dependency-free path into device state (reuses `tokio-tungstenite`), so the task
 connects there rather than to the MQTT broker.
 
-- Connects to `ws://c:8081/api`; on connect Z2M replays retained device state, so the first reading arrives immediately
-- Watches one device by friendly name: `T1` (Xiaomi WSDCGQ01LM temperature/humidity sensor). Address and device name are hardcoded
+- Connects to `TEAMMATER_Z2M_URL` (e.g. `ws://127.0.0.1:8081/api`; `make serve` reads it from `.env`). Unset or empty: the task does not run. On connect Z2M replays retained device state, so the first reading arrives immediately
+- Watches one device by friendly name: `T1` (Xiaomi WSDCGQ01LM temperature/humidity sensor). The device name is hardcoded
 - Frames are `{"topic":"<friendly_name>","payload":{...}}`; task filters `topic == "T1"` and reads `temperature` / `humidity` from the payload
 - Carries the last-known value of each metric, so a report containing only one attribute still broadcasts a complete pair; values rounded to one decimal
 - Broadcasts to the obs channel (`sender_id = u64::MAX`):
@@ -243,7 +243,7 @@ this table blindly the next time something moves.
 | `RECONNECT_DELAY` | `ble.rs` | 5s | BLE scan/reconnect delay |
 | `SCAN_WINDOW` | `ble.rs` | 5s | BLE scan burst duration |
 | `HR_WATCHDOG` | `ble.rs` | 10s | Silence timeout before reconnect |
-| `Z2M_ADDR` | `zigbee.rs` | `ws://c:8081/api` | Zigbee2MQTT frontend WS bridge |
+| `Z2M_URL_VAR` | `zigbee.rs` | `TEAMMATER_Z2M_URL` | Environment variable with the Zigbee2MQTT frontend WS bridge; no default |
 | `Z2M_DEVICE` | `zigbee.rs` | `T1` | Watched sensor friendly name |
 | `Z2M_RECONNECT_DELAY` | `zigbee.rs` | 5s | Zigbee reconnect delay on failure |
 

@@ -1,6 +1,7 @@
 //! `Zigbee2MQTT` climate source.
 //!
-//! Connects to the `Zigbee2MQTT` frontend WebSocket bridge (`ws://c:8081/api`),
+//! Connects to the `Zigbee2MQTT` frontend WebSocket bridge (`TEAMMATER_Z2M_URL`, e.g.
+//! `ws://127.0.0.1:8081/api`; unset or empty = the task does not run),
 //! watches a single temperature/humidity sensor (device `T1`, a Xiaomi
 //! WSDCGQ01LM), and broadcasts its readings to the `/obs` bus as
 //! `{"type":"climate","temperature":T,"humidity":H}` for the OBS overlay.
@@ -20,15 +21,21 @@ use tokio::sync::broadcast;
 use tokio_tungstenite::{connect_async, tungstenite::Message as WsMsg};
 use tracing::{error, info, warn};
 
-// c's port, forwarded to this Mac's loopback: on c it listens on 127.0.0.1 only.
-const Z2M_ADDR: &str = "ws://127.0.0.1:8081/api";
+/// Environment variable with the bridge's address. `make serve` takes it from `.env`.
+const Z2M_URL_VAR: &str = "TEAMMATER_Z2M_URL";
 /// Friendly name of the sensor to watch. Hardcoded per design.
 const Z2M_DEVICE: &str = "T1";
 const Z2M_RECONNECT_DELAY: Duration = Duration::from_secs(5);
 
 pub async fn zigbee_task(tx: broadcast::Sender<ObsMessage>, last_climate: &Mutex<Option<String>>) {
+    let url = std::env::var(Z2M_URL_VAR).unwrap_or_default();
+    let url = url.trim();
+    if url.is_empty() {
+        info!("🌡  Zigbee not configured ({Z2M_URL_VAR} is not set)");
+        return;
+    }
     loop {
-        match run_session(&tx, last_climate).await {
+        match run_session(url, &tx, last_climate).await {
             Ok(()) => warn!("🌡  Zigbee session ended, reconnecting in {Z2M_RECONNECT_DELAY:?}"),
             Err(e) => error!("🌡  Zigbee error: {e}, retrying in {Z2M_RECONNECT_DELAY:?}"),
         }
@@ -37,11 +44,12 @@ pub async fn zigbee_task(tx: broadcast::Sender<ObsMessage>, last_climate: &Mutex
 }
 
 async fn run_session(
+    url: &str,
     tx: &broadcast::Sender<ObsMessage>,
     last_climate: &Mutex<Option<String>>,
 ) -> Result<()> {
-    let (mut ws, _) = connect_async(Z2M_ADDR).await?;
-    info!("🌡  Zigbee connected to {Z2M_ADDR}, watching '{Z2M_DEVICE}'");
+    let (mut ws, _) = connect_async(url).await?;
+    info!("🌡  Zigbee connected to {url}, watching '{Z2M_DEVICE}'");
 
     // Last-known reading of each metric — sensor may report either attribute
     // alone, so we carry the other over to always broadcast a complete pair.

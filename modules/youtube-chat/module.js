@@ -11,7 +11,7 @@
  */
 
 import { BaseModule, WAITING } from "../base-module.js";
-import { mountStreamHealth } from "../../core/stream-health.js";
+import { mountStreamHealth, READER_URL_KEY } from "../../core/stream-health.js";
 
 export class YouTubeChatModule extends BaseModule {
   constructor() {
@@ -30,7 +30,9 @@ export class YouTubeChatModule extends BaseModule {
         url: {
           type: "text",
           label: "Chat reader URL",
-          default: "http://127.0.0.1:8097/chat",
+          default: "",
+          setup: true,
+          placeholder: "http://127.0.0.1:8097/chat",
           stored_as: "youtube_chat_url",
         },
         reconnect_delay: {
@@ -41,6 +43,16 @@ export class YouTubeChatModule extends BaseModule {
           max: 60000,
           step: 1000,
           stored_as: "youtube_reconnect_delay",
+        },
+      },
+      stream_health: {
+        health_url: {
+          type: "text",
+          label: "Stream health reader URL (📡 here and on Twitch Chat; reload the page after a change)",
+          default: "",
+          required: false,
+          placeholder: "http://127.0.0.1:8098/health",
+          stored_as: READER_URL_KEY,
         },
       },
     };
@@ -59,7 +71,7 @@ export class YouTubeChatModule extends BaseModule {
   async doConnect() {
     this._close();
     this.shouldReconnect = true;
-    const url = this.getConfigValue("url", "http://127.0.0.1:8097/chat");
+    const url = this.getConfigValue("url", "");
     this.setFault("youtube", WAITING);
     const source = new EventSource(url);
     this.source = source;

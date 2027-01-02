@@ -1,6 +1,6 @@
 # glados-link — wire protocol (device side)
 
-Teammater is a device on GLaDOS's hub (`wss://c.local:8095` by default). JSON text frames.
+Teammater is a device on GLaDOS's hub (Hub URL in the config, no default). JSON text frames.
 Handshake (unchanged since 2026-10-10): `hello` → `challenge` → `auth` → `ready`; both
 sides prove Ed25519 keys pinned at pairing. See the header of `module.js`.
 

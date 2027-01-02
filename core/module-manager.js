@@ -122,6 +122,10 @@ export class ModuleManager {
         this.log(`⏭️ Skipping disabled module: ${id}`);
         continue;
       }
+      if (module.isUnconfigured()) {
+        this.log(`⏭️ Not configured: ${id}`);
+        continue;
+      }
 
       try {
         await module.connect();

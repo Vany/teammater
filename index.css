@@ -109,6 +109,10 @@ a:visited {
     background: #2ed573;
 }
 
+.status-indicator.unconfigured {
+    background: #747d8c;
+}
+
 .status-indicator.busy {
     background: #ffa502;
     animation: indicator-busy-pulse 1s ease-in-out infinite;

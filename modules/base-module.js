@@ -217,6 +217,9 @@ export class BaseModule {
     this.connected = connected;
 
     if (this.ui.statusIndicator) {
+      const unset = !connected && this.isUnconfigured();
+      this.ui.statusIndicator.classList.toggle("unconfigured", unset);
+      this.ui.statusIndicator.title = unset ? "Not configured: fill in ⚙️" : "";
       if (connected && this._faults.size === 0) {
         this.ui.statusIndicator.classList.add("connected");
         this.ui.statusIndicator.classList.remove("disconnected");
@@ -246,6 +249,18 @@ export class BaseModule {
     if (reason === WAITING || (before === WAITING && !reason)) return;
     if (reason) this.log(`⚠️ ${this.getDisplayName()}: ${reason}`);
     else this.log(`✅ ${this.getDisplayName()}: works again (was: ${before})`);
+  }
+
+  /**
+   * Is a field marked `setup: true` in the schema still empty? Such a module needs
+   * something of the user's own and has no default: until it is filled in, the dot
+   * is gray and the page does not try to connect it at startup.
+   * @returns {boolean}
+   */
+  isUnconfigured() {
+    return Object.values(this.getConfig()).some((section) =>
+      Object.entries(section).some(([key, field]) => field.setup && !this.getConfigValue(key, "").trim()),
+    );
   }
 
   /**

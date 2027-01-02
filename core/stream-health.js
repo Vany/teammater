@@ -7,11 +7,11 @@
  *   Twitch   its API has no health at all, only live / viewers / start. So the
  *            badge joins that with the leg relay → Twitch, measured on the relay.
  *
- * Both come through a small reader outside the page (http://127.0.0.1:8098/health,
- * about one event every 5 s). Whatever is not known is "no data", never green.
+ * Both come through a small reader outside the page (its URL is a field
+ * of the YouTube Chat panel, empty by default; about one event every 5 s). Whatever is not known is "no data", never green.
  */
 
-const READER_URL = "http://127.0.0.1:8098/health";
+export const READER_URL_KEY = "stream_health_url"; // localStorage; the field is in the YouTube Chat config
 const STALE_MS = 20_000; // four missed events
 const DROP_WARN_MS = 60_000;
 const ALERT_COOLDOWN_MS = 10_000; // as in the OBS module
@@ -56,8 +56,8 @@ function publish(health) {
   }
 }
 
-function openReader() {
-  source = new EventSource(READER_URL);
+function openReader(url) {
+  source = new EventSource(url);
   source.onmessage = (event) => {
     let health = null;
     try {
@@ -70,7 +70,7 @@ function openReader() {
   source.onerror = () => {
     publish(null);
     // CONNECTING: the browser retries by itself. CLOSED: it has given up.
-    if (source.readyState === EventSource.CLOSED) setTimeout(openReader, 5000);
+    if (source.readyState === EventSource.CLOSED) setTimeout(() => openReader(url), 5000);
   };
 }
 
@@ -217,6 +217,12 @@ function twitchReader(module, readSite) {
  */
 export function mountStreamHealth(module, platform, readSite) {
   try {
+    const url = (localStorage.getItem(READER_URL_KEY) ?? "").trim();
+    if (!url) {
+      const badge = addStreamBadge(module.ui.container);
+      paintStreamBadge(badge, "unknown", "Stream health: not configured (reader URL in the YouTube Chat ⚙️)");
+      return;
+    }
     const read = platform === "twitch"
       ? twitchReader(module, readSite)
       : (health) => {
@@ -227,7 +233,7 @@ export function mountStreamHealth(module, platform, readSite) {
         };
     const panel = new HealthPanel(module, platform, read);
     listeners.add((health) => panel.update(health));
-    if (!source) openReader();
+    if (!source) openReader(url);
     panel.update(null);
   } catch (err) {
     module.log(`💥 Stream health failed: ${err.message}`);

@@ -1,14 +1,14 @@
 /**
  * glados-link — connects teammater to glados's device hub on c, so glados can drive it.
  *
- * vany 2026-10-10: the LLM moves out of teammater to glados; teammater dials c (configurable) and
+ * vany 2026-10-10: the LLM moves out of teammater to glados; teammater dials her hub (Hub URL in the config, empty by default) and
  * executes her commands; only she may command it.
  *
  * Trust: mutual Ed25519. This browser keeps its own key (WebCrypto, non-extractable, in IndexedDB)
  * and the hub's public key, pinned at pairing. Pairing once: glados runs `hubctl pair teammater`
  * and gives vany a one-time code; vany enters it here. On every connect the hub proves it holds
  * the pinned key before anything runs, and this module proves its own.
- * The hub's certificate is self-signed: open https://c.local:8095 once in this browser and accept.
+ * The hub's certificate is self-signed: open its https address once in this browser and accept.
  *
  * Commands glados can send: say {audio, mime} (her own voice, played as sent) or
  * say {text with [emotion] tags, voice?, lang?} (browser voice fallback), sound {name}, voices, ping.
@@ -50,7 +50,7 @@ export class GladosLinkModule extends BaseModule {
   getConfig() {
     return {
       connection: {
-        hub_url: { type: "text", label: "Hub URL", default: "wss://c.local:8095", stored_as: "glados_hub_url" },
+        hub_url: { type: "text", label: "Hub URL", default: "", setup: true, placeholder: "wss://host:8095", stored_as: "glados_hub_url" },
         device_id: { type: "text", label: "Device id", default: "teammater", stored_as: "glados_device_id" },
         pairing_code: { type: "text", label: "Pairing code (once)", default: "", required: false, stored_as: "glados_pairing_code" },
         reconnect_delay: { type: "number", label: "Reconnect Delay (ms)", default: 5000, min: 1000, max: 60000, step: 1000, stored_as: "glados_reconnect_delay" },
@@ -68,7 +68,7 @@ export class GladosLinkModule extends BaseModule {
 
   /** The hub's https address: where a browser accepts its self-signed certificate. */
   _httpsUrl() {
-    return this.getConfigValue("hub_url", "wss://c.local:8095").replace(/^wss:/, "https:").replace(/^ws:/, "http:");
+    return this.getConfigValue("hub_url", "").replace(/^wss:/, "https:").replace(/^ws:/, "http:");
   }
 
   /**
@@ -89,15 +89,19 @@ export class GladosLinkModule extends BaseModule {
       return r;
     };
     const link = document.createElement("a");
-    link.href = url;
+    if (url) link.href = url;
     link.target = "_blank";
     link.rel = "noopener";
-    link.textContent = url + "  (open once, accept the certificate)";
+    link.textContent = url ? url + "  (open once, accept the certificate)" : "not configured: Hub URL in ⚙️, then reload the page";
     const result = document.createElement("span");
     result.textContent = "—";
     const test = document.createElement("button");
     test.textContent = "Test";
     test.onclick = async () => {
+      if (!url) {
+        result.textContent = "no Hub URL to test";
+        return;
+      }
       result.textContent = "testing…";
       try {
         // no-cors: the hub sends no CORS headers; an opaque answer still proves TLS and reachability.
@@ -231,7 +235,7 @@ export class GladosLinkModule extends BaseModule {
   }
 
   async _handshake() {
-    const url = this.getConfigValue("hub_url", "wss://c.local:8095");
+    const url = this.getConfigValue("hub_url", "");
     const id = this.getConfigValue("device_id", "teammater");
     let hubKey = await idb("get", "hubKey");
     const code = this.getConfigValue("pairing_code", "");

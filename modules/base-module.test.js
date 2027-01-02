@@ -93,3 +93,17 @@ test("zero is a real value, not a missing one", () => {
   assert.equal(withConfig({ n: "0" }).getConfigInt("n", 30000), 0);
   assert.equal(withConfig({ n: "0" }).getConfigFloat("n", 0.7), 0);
 });
+
+// ── isUnconfigured ──────────────────────────────────────────────────────
+
+test("a module is unconfigured while a setup field is empty, and only then", () => {
+  const unconfigured = (values) => {
+    const m = withConfig(values);
+    m.getConfig = () => ({ connection: { url: { setup: true }, note: {} } });
+    return m.isUnconfigured();
+  };
+  assert.equal(unconfigured({}), true);
+  assert.equal(unconfigured({ url: " ", note: "x" }), true);
+  assert.equal(unconfigured({ url: "wss://hub" }), false);
+  assert.equal(withConfig({}).isUnconfigured(), false); // no setup fields at all
+});
