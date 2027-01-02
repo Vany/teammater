@@ -1,7 +1,7 @@
 /**
  * Stream health: the 📡 badge of the OBS, Twitch Chat and YouTube Chat panels,
- * and the two readings behind the last two. The phone gets the same words over
- * the bus (`stream_health`).
+ * and the two readings behind the last two. The phone shows the same two badges,
+ * sent over the bus (`stream_health`).
  *
  *   YouTube  its own API says good / ok / bad and why (the Live Streaming API).
  *   Twitch   its API has no health at all, only live / viewers / start. So the
@@ -90,17 +90,6 @@ function describeSite(site) {
     "LIVE",
     site.viewers === null ? "viewers: no data" : `${site.viewers} 👁`,
     site.startedAt ? duration(Date.now() - Date.parse(site.startedAt)) : null,
-  ].filter(Boolean).join(" · ");
-}
-
-/** @param {{size, fps, declaredKbps, newestAge}|null} seen - what Twitch gives a viewer */
-function describeViewer(seen) {
-  if (!seen) return "no data";
-  return [
-    seen.size,
-    seen.fps && `${seen.fps} fps`,
-    seen.declaredKbps && `${seen.declaredKbps} kbps declared`,
-    seen.newestAge === null ? "age: no data" : `newest video ${seen.newestAge} s old`,
   ].filter(Boolean).join(" · ");
 }
 
@@ -213,15 +202,15 @@ function twitchReader(module, readSite) {
     }
     const dropping = Date.now() - droppedAt < DROP_WARN_MS;
     const stopped = known && !obs;
-    return { ...judgeTwitch(relay, site, { obs, stopped, viaRelay, dropping }), stopped, site, alarm, viewer: describeViewer(health?.twitch) };
+    return { ...judgeTwitch(relay, site, { obs, stopped, viaRelay, dropping }), stopped, site, alarm };
   };
 }
 
 // ──────────────────── the panel ────────────────────
 
 /**
- * Adds the badge and two lines of words to a chat panel. A fault here leaves the
- * rest of the module working.
+ * Adds the badge to a chat panel: colour only, here and on the phone; the words are
+ * its tooltip, as on the OBS panel. A fault here leaves the rest of the module working.
  * @param {BaseModule} module - already initialized
  * @param {"twitch"|"youtube"} platform
  * @param {Function} [readSite] - Twitch only: () => {live, viewers, startedAt} or null
@@ -254,29 +243,12 @@ class HealthPanel {
     this.alertedAt = -Infinity;
 
     this.badge = addStreamBadge(module.ui.container);
-    this.leg = document.createElement("span");
-    this.site = document.createElement("span");
-    const box = document.createElement("div");
-    box.className = "stream-health";
-    this.viewer = document.createElement("span"); // words only: it moves neither the badge nor the alarm
-    const rows = [["Health", this.leg], [this.name, this.site]];
-    if (platform === "twitch") rows.push(["Viewers get", this.viewer]);
-    for (const [label, value] of rows) {
-      const row = document.createElement("div");
-      row.append(`${label}: `, value);
-      box.append(row);
-    }
-    module.ui.configPanel.before(box);
   }
 
   update(health) {
-    const { level, text, trouble, stopped, site, alarm, viewer } = this.read(health);
-    const shown = describeSite(site);
-    paintStreamBadge(this.badge, level, `${this.name}: ${text}`);
-    this.leg.textContent = text;
-    this.leg.className = `health-${level}`;
-    this.site.textContent = shown;
-    if (viewer) this.viewer.textContent = viewer;
+    const { level, text, trouble, stopped, site, alarm } = this.read(health);
+    const words = `${this.name}: ${text} | ${describeSite(site)}`;
+    paintStreamBadge(this.badge, level, words);
 
     // One bad reading can be the normal end of a stream or a hiccup; two of six are not,
     // also when good ones stand between them. One alarm per outage; "no data" neither starts nor ends one.
@@ -289,7 +261,7 @@ class HealthPanel {
       this._alert(text);
     } else if (alarm && !this.alarmed && !stopped && Date.now() - this.alertedAt > ALERT_COOLDOWN_MS) this._alert(alarm);
 
-    this.module.moduleManager?.get("obs")?._sendCmd("stream_health", { platform: this.platform, level, text, site: shown });
+    this.module.moduleManager?.get("obs")?._sendCmd("stream_health", { platform: this.platform, level, words });
   }
 
   /** The log line and, under the 👻 Boo checkbox, the sound: as for OBS's own drops. */

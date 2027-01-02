@@ -78,7 +78,7 @@
       color: #eee;
     }
     .log-chat .chat-user { color: #88bbff; font-weight: 600; }
-    .log-chat .chat-mark {
+    .log-chat .chat-mark, #health-section .chat-mark {
       font-size: 12px;
       font-weight: 700;
       color: #fff;
@@ -87,8 +87,8 @@
       margin-right: 5px;
       vertical-align: 2px;
     }
-    .log-chat .chat-mark.tw { background: #9147ff; }
-    .log-chat .chat-mark.yt { background: #e00; }
+    .log-chat .chat-mark.tw, #health-section .chat-mark.tw { background: #9147ff; }
+    .log-chat .chat-mark.yt, #health-section .chat-mark.yt { background: #e00; }
 
     /* ── Controls panel ── */
     #controls-panel {
@@ -169,10 +169,13 @@
     #stream-quality { font-size: 12px; margin-top: 3px; color: #aaa; }
 
     /* ── Health of the stream on its way to each platform ── */
-    #health-section { font-size: 12px; color: #aaa; padding: 0 14px; flex-shrink: 0; }
-    #health-section .health-ok { color: #44dd88; }
-    #health-section .health-warn { color: #ffcc00; }
-    #health-section .health-bad { color: #ff4444; font-weight: 700; }
+    #health-section { display: flex; gap: 18px; padding: 0 14px; flex-shrink: 0; }
+    #health-section:empty { display: none; }
+    #health-section .badge { font-size: 18px; opacity: 0.3; filter: grayscale(100%); }
+    /* The same tints as .obs-stream-indicator in index.css, which this page does not load. */
+    #health-section .badge.ok { opacity: 1; filter: grayscale(100%) brightness(0.75) sepia(100%) saturate(900%) hue-rotate(75deg); }
+    #health-section .badge.warn { opacity: 1; filter: grayscale(100%) brightness(0.85) sepia(100%) saturate(900%) hue-rotate(5deg); }
+    #health-section .badge.bad { opacity: 1; filter: grayscale(100%) brightness(0.6) sepia(100%) saturate(1500%) hue-rotate(-50deg); }
 
     /* ── Heart rate + Song row ── */
     #meta-row {
@@ -529,7 +532,7 @@
       <div id="stream-quality"></div>
     </div>
 
-    <!-- Twitch and YouTube legs (hidden until the page sends stream_health) -->
+    <!-- 📡 of YouTube and Twitch (hidden until the page sends stream_health) -->
     <div id="health-section"></div>
 
     <!-- Heart rate + Song name -->
@@ -795,27 +798,29 @@ function renderStreamQuality(info) {
     `<span style="color:${color}">↓${info.dropped_frames}f</span> &nbsp;${info.bitrate_kbps} kbps`;
 }
 
-// One row per platform, in the words of the page. The page sends about every 5 s;
-// when it stops, the row must not keep the last good number.
-const healthRows = {};
-function renderStreamHealth({ platform, level, text, site }) {
-  const name = { twitch: 'Twitch', youtube: 'YouTube' }[platform];
-  if (!name) return;
-  let row = healthRows[platform];
-  if (!row) {
-    const div = document.createElement('div');
-    row = healthRows[platform] = { leg: document.createElement('span'), site: document.createElement('span') };
-    div.append(`${name}: `, row.leg, ' · ', row.site);
-    document.getElementById('health-section').append(div);
+// One 📡 per platform, coloured by the page. The page sends about every 5 s;
+// when it stops, the badge must not keep the last good colour.
+const healthBadges = {};
+function renderStreamHealth({ platform, level, words }) {
+  const label = { youtube: 'YT', twitch: 'TW' }[platform];
+  if (!label) return;
+  let badge = healthBadges[platform];
+  if (!badge) {
+    const item = document.createElement('span');
+    const mark = document.createElement('span');
+    mark.className = `chat-mark ${label.toLowerCase()}`;
+    mark.textContent = label;
+    badge = healthBadges[platform] = document.createElement('span');
+    badge.textContent = '📡';
+    item.append(mark, badge);
+    document.getElementById('health-section').append(item);
   }
-  row.leg.className = `health-${level}`;
-  row.leg.textContent = text;
-  row.site.textContent = site;
-  clearTimeout(row.stale);
-  row.stale = setTimeout(() => {
-    row.leg.className = '';
-    row.leg.textContent = 'no data';
-    row.site.textContent = 'no data';
+  badge.className = `badge ${level}`;
+  badge.title = words;
+  clearTimeout(badge.stale);
+  badge.stale = setTimeout(() => {
+    badge.className = 'badge unknown';
+    badge.title = 'no data';
   }, 20_000);
 }
 

@@ -34,7 +34,7 @@ a clip arrives only after the clips before it finish. Hub timeouts must allow fo
   after the start comes only as this event, because the result was already sent.
 
 A certificate that isn't accepted, or a hub that is down, breaks the link itself, so it can't
-arrive as an event. It shows in teammater's status line, and the module retries every
+arrive as an event. The panel's dot turns red, the reason goes to the log and to the 🤖 panel's Link row, and the module retries every
 `reconnect_delay`.
 
 ## Voice level → overlay (/obs bus, not the hub)

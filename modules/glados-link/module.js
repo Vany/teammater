@@ -130,15 +130,6 @@ export class GladosLinkModule extends BaseModule {
     return box;
   }
 
-  /** Always-visible status line under the header (Kira 2026-10-17): link, last event, last error. */
-  async initialize(container) {
-    await super.initialize(container);
-    this.ui.statusLine = document.createElement("div");
-    this.ui.statusLine.style.cssText = "font-size:12px;opacity:0.85;padding:2px 8px;";
-    this.ui.container.querySelector(".module-header").after(this.ui.statusLine);
-    this._renderStatus();
-  }
-
   updateStatus(connected) {
     super.updateStatus(connected);
     this._renderStatus();
@@ -153,7 +144,6 @@ export class GladosLinkModule extends BaseModule {
     ]
       .filter(Boolean)
       .join(" · ");
-    if (this.ui.statusLine) this.ui.statusLine.textContent = text;
     if (this.ui.panelLink) this.ui.panelLink.textContent = text;
   }
 
@@ -303,7 +293,7 @@ export class GladosLinkModule extends BaseModule {
   }
 
   /**
-   * The browser couldn't play: tell her (event), tell vany (status line), and hand back the error
+   * The browser couldn't play: tell her (event), tell vany (log), and hand back the error
    * for the command's result. One place, so both say paths report the same way.
    */
   _playFailed(err, cid) {
