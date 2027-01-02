@@ -78,6 +78,17 @@
       color: #eee;
     }
     .log-chat .chat-user { color: #88bbff; font-weight: 600; }
+    .log-chat .chat-mark {
+      font-size: 12px;
+      font-weight: 700;
+      color: #fff;
+      border-radius: 3px;
+      padding: 1px 4px;
+      margin-right: 5px;
+      vertical-align: 2px;
+    }
+    .log-chat .chat-mark.tw { background: #9147ff; }
+    .log-chat .chat-mark.yt { background: #e00; }
 
     /* ── Controls panel ── */
     #controls-panel {
@@ -726,7 +737,7 @@ function handleMsg(msg) {
       renderSysinfo(msg);
       break;
     case 'chat_message':
-      appendChatLog(msg.user, msg.text);
+      appendChatLog(msg.user, msg.text, msg.source);
       break;
     case 'friend_appeared':
       onFriendAppeared(msg.user);
@@ -1040,11 +1051,17 @@ function appendLog(text) {
   output.scrollTop = output.scrollHeight;
 }
 
-function appendChatLog(user, text) {
+function appendChatLog(user, text, source) {
   const output = document.getElementById('log-output');
   const div = document.createElement('div');
   div.className = 'log-chat';
-  attachLongPress(div, () => openUserMenu(user));
+  const youtube = source === 'youtube';
+  // The menu mutes and shouts out on Twitch: never for a YouTube name.
+  if (!youtube) attachLongPress(div, () => openUserMenu(user));
+  const mark = document.createElement('span');
+  mark.className = youtube ? 'chat-mark yt' : 'chat-mark tw';
+  mark.textContent = youtube ? 'YT' : 'TW';
+  div.appendChild(mark);
   const name = document.createElement('span');
   name.className = 'chat-user';
   name.textContent = user + ': ';

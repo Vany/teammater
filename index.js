@@ -15,6 +15,7 @@ import { MinecraftModule } from "./modules/minecraft/module.js";
 import { EchowireModule } from "./modules/echowire/module.js";
 import { GladosLinkModule } from "./modules/glados-link/module.js";
 import { TwitchChatModule } from "./modules/twitch-chat/module.js";
+import { YouTubeChatModule } from "./modules/youtube-chat/module.js";
 import { TwitchEventSubModule } from "./modules/twitch-eventsub/module.js";
 import { TwitchStreamModule } from "./modules/twitch-stream/module.js";
 import { OBSModule } from "./modules/obs/module.js";
@@ -174,7 +175,10 @@ function registerModules() {
   moduleManager.register("twitch-eventsub", new TwitchEventSubModule());
   moduleManager.register("twitch-stream", new TwitchStreamModule());
 
-  log("📦 Registered 8 modules");
+  // YouTube
+  moduleManager.register("youtube-chat", new YouTubeChatModule());
+
+  log("📦 Registered 9 modules");
 }
 
 // ============================
@@ -224,11 +228,12 @@ async function setupAuthentication() {
   // Setup module manager with global state and helpers
   setupModuleManagerContext();
 
+  // Setup action registry — before the chats connect: connecting everything
+  // takes seconds, and lines said meanwhile would pass the spam rules unread.
+  setupActions();
+
   // Connect modules
   await connectModules(existingToken, username);
-
-  // Setup action registry
-  setupActions();
 }
 
 function extractToken() {
@@ -347,6 +352,17 @@ async function connectModules(token, username) {
     chatModule.registerMessageHandler(handleChatMessage);
   }
 
+  // Connect YouTube Chat — not awaited: whatever happens to it, Twitch goes on.
+  const youtubeModule = moduleManager.get("youtube-chat");
+  if (youtubeModule) {
+    youtubeModule.registerMessageHandler(handleYouTubeMessage);
+    if (youtubeModule.isEnabled()) {
+      youtubeModule.connect().catch((err) => {
+        log(`⚠️ YouTube Chat: ${err.message}`);
+      });
+    }
+  }
+
   // Connect Twitch EventSub (if moderator or own channel)
   const eventSubModule = moduleManager.get("twitch-eventsub");
   if (eventSubModule) {
@@ -419,7 +435,7 @@ async function handleChatMessage(messageData) {
   // operator's own private log, not a public side effect, and losing
   // visibility into moderated messages would make it a worse audit trail,
   // not a safer one.
-  log(`💬 ${username}: ${message}`);
+  log(`💬 [TW] ${username}: ${message}`);
 
   // lore-ok[b19b3181]: fixed — moderation now runs first and returns before
   // sound/Minecraft relay/LLM monitoring; see the block below.
@@ -451,6 +467,14 @@ async function handleChatMessage(messageData) {
     }
   }
 
+  relayChatLine("TW", username, message);
+
+  // LLM monitoring (if enabled)
+  await processLLMMonitoring();
+}
+
+/** What a chat line does outside this page's log, whichever chat it came from. */
+function relayChatLine(mark, username, message) {
   // Play sound if loud mode is enabled
   if (DOM.loudCheckbox?.checked) {
     mp3("icq");
@@ -459,11 +483,32 @@ async function handleChatMessage(messageData) {
   // Forward to Minecraft if connected
   const minecraftModule = moduleManager.get("minecraft");
   if (minecraftModule?.isConnected()) {
-    minecraftModule.sendMessage(username, message);
+    minecraftModule.sendMessage(`[${mark}] ${username}`, message);
   }
+}
 
-  // LLM monitoring (if enabled)
-  await processLLMMonitoring();
+/**
+ * A line from the YouTube chat: shown with its mark, sent to the phone and to
+ * Minecraft. It runs NO chat action and stays out of the LLM's chat history:
+ * those act with the streamer's Twitch rights on a Twitch user, and a YouTube
+ * name that looks like a Twitch one is somebody else.
+ */
+function handleYouTubeMessage({ username, message, userId, messageId }) {
+  log(`💬 [YT] ${username}: ${message}`);
+
+  moduleManager.get("obs")?._sendCmd("chat_message", {
+    source: "youtube",
+    user: username,
+    text: message,
+    user_id: userId,
+    msg_id: messageId,
+  });
+
+  // A line that a rule would act on (spam, profanity, a command) goes no
+  // further, as on Twitch — only the action itself is left out.
+  if (actionRegistry.checkChatActions(message)) return;
+
+  relayChatLine("YT", username, message);
 }
 
 async function processLLMMonitoring() {

@@ -378,6 +378,7 @@ export class TwitchChatModule extends BaseModule {
     }
 
     this.moduleManager?.get("obs")?._sendCmd("chat_message", {
+      source: "twitch",
       user: username,
       text: message,
       user_id: tags?.["user-id"] ?? "",

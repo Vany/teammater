@@ -140,6 +140,11 @@ The application uses a clean modular architecture with **8 independent modules**
    - Preset info display in config panel
    - Preset application with reward config sync
 
+9. **YouTube Chat Module** (`modules/youtube-chat/module.js`)
+   - Receives the channel's YouTube live chat, read only, as server-sent events from a reader outside the page (default `http://127.0.0.1:8097/chat`); connected = the reader answers, not that a broadcast is on
+   - Mixed with Twitch in the log, on the phone and in Minecraft; every line carries its source: `[TW]`/`[YT]`, and `source` in the bus message `chat_message`
+   - YouTube lines run no chat action, give no Twitch menu on the phone and stay out of the LLM's chat history; a line a chat rule matches is not sent to Minecraft
+
 ## Core Functionality
 
 ### Twitch Integration
